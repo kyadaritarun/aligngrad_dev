@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { BadgeCheck, LogIn } from 'lucide-react';
 import { apiFetch } from '../../../services/apiClient';
 import { BODY, CARD, HEADING_FONT, INK, MUTED, PAGE, PRIMARY, SECONDARY } from '../profile/profileTheme';
-import { closesText, companyOf, initialOf, kindText, lines, payText, placeText, tileColor } from '../jobs/jobsData';
+import { closesText, companyOf, initialOf, kindText, lines, payText, placeText, postedText, tileColor } from '../jobs/jobsData';
 
 // Signing in or registering is the next step for every action on this page.
 const SIGN_UP = '/?auth_prompt=signup_required';
@@ -41,7 +41,8 @@ function JobView({ job }) {
     ['Education', job.preferredEducation],
     ['Duration', job.opportunityType === 'INTERNSHIP' ? job.duration : ''],
     ['Joining', job.joiningMonth],
-    ['Applications close', closesText(job)]
+    ['Applications close', closesText(job)],
+    ['Last verified active', postedText(job.verifiedAt)] // posting date or the recruiter's last visit, whichever is later
   ].filter(([, value]) => value);
   const tasks = lines(job.roleResponsibilities);
   const rounds = Array.isArray(job.selectionProcess) ? job.selectionProcess : [];

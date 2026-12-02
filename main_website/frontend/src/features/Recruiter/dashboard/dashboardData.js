@@ -9,14 +9,16 @@ const NEW_APPLICANT_DAYS = 7;
 
 export const isPaused = (job) => job.status === 'PAUSED' || Boolean(job.isPaused);
 
-/** Days until the listing is removed (createdAt + activeDays, the server's rule). */
+/** When the listing ends: the server's `expiresAt` (createdAt + activeDays for rows without one). */
+export const endTime = (job) =>
+  job.expiresAt ? new Date(job.expiresAt).getTime() : new Date(job.createdAt).getTime() + (job.activeDays || 30) * DAY_MS;
+
+/** Days until the listing ends; 0 once it has ended (candidates can no longer see it or apply). */
 export function daysLeft(job, now = Date.now()) {
-  const expiry = new Date(job.createdAt).getTime() + (job.activeDays || 30) * DAY_MS;
-  return Math.max(0, Math.ceil((expiry - now) / DAY_MS));
+  return Math.max(0, Math.ceil((endTime(job) - now) / DAY_MS));
 }
 
-export const closingDate = (job) =>
-  new Date(new Date(job.createdAt).getTime() + (job.activeDays || 30) * DAY_MS).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+export const closingDate = (job) => new Date(endTime(job)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 
 /** Job and internship posts (gigs live in the Gigs marketplace). */
 export const jobPosts = (jobs) => (Array.isArray(jobs) ? jobs : []).filter((job) => job.opportunityType !== 'GIG');

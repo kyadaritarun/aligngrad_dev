@@ -4,6 +4,7 @@ import { ALL_SKILLS } from '../../../../constants';
 import { LIMITS, cleanSkill, skillHasTest } from '../profileRules';
 import { BODY, DANGER_OUTLINE, INK, MUTED, PRIMARY } from '../profileTheme';
 import { Dialog, DialogFooter, Dropdown, ErrorBanner, Field } from '../ui';
+import { formatLongDate } from '../../../../utils/format';
 
 const RATING_OPTIONS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((value) => ({ value, label: `${value}/10` }));
 
@@ -13,8 +14,10 @@ const MAX_SKILLS = 60;
  * Manage skills: add from the skill list or type your own, self-rate skills that
  * have no test (1–10), remove skills. Tested skills show their score; only a
  * passed test raises it (the server enforces this too).
+ * Skills can change once every `changeDays` (server: SKILL_CHANGE_DAYS); `lockedUntil` is when
+ * they open again (null = they can change now). The server refuses an early change anyway.
  */
-export default function SkillsDialog({ skills, techSkills, onSave, onClose }) {
+export default function SkillsDialog({ skills, techSkills, lockedUntil = null, changeDays = 0, onSave, onClose }) {
   const [list, setList] = useState(() => (skills || []).map((skill) => ({ ...skill })));
   const [query, setQuery] = useState('');
   const [note, setNote] = useState('');
@@ -52,12 +55,17 @@ export default function SkillsDialog({ skills, techSkills, onSave, onClose }) {
   return (
     <Dialog
       title="Your skills"
-      subtitle="Skills with a test start at 1 and go up only when you pass it. Skills without a test can be self-rated from 1 to 10."
+      subtitle={`Skills with a test start at 1 and go up only when you pass it. Skills without a test can be self-rated from 1 to 10.${changeDays > 0 ? ` You can change your skills once every ${changeDays} days; taking a test doesn’t count.` : ''}`}
       onClose={onClose}
       busy={busy}
       width="max-w-[680px]"
-      footer={<DialogFooter busy={busy} saveLabel="Save skills" onCancel={onClose} onSave={save} />}
+      footer={<DialogFooter busy={busy} saveLabel="Save skills" onCancel={onClose} onSave={save} disabled={Boolean(lockedUntil)} />}
     >
+      {lockedUntil && (
+        <p role="status" className="m-0 rounded-[12px] bg-[#FFF3E0] px-4 py-3 font-semibold text-[#8A3F06]">
+          You changed your skills recently. You can change them again on {formatLongDate(lockedUntil)}. Taking a skill test still updates your scores.
+        </p>
+      )}
       <ErrorBanner message={error} />
       <Field id="skill-search" label="Add a skill" error={note} hint="Search the list or type your own and press Enter.">
         <div className="flex gap-2">

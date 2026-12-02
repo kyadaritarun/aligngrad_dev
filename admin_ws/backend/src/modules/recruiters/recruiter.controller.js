@@ -1,4 +1,5 @@
 const { getDB } = require('../../config/database');
+const { summariseContactViews, EMPTY_CONTACT_VIEWS } = require('./contactViews');
 const { jobPay, jobPlace, jobType } = require('../../utils/jobDisplay');
 const { normalizeId } = require('../../utils/ids');
 const { sendMail } = require('../../config/mailer');
@@ -47,7 +48,7 @@ function formatCompanyJob(j) {
   };
 }
 
-function formatRecruiter(recruiter, company, companyJobs = []) {
+function formatRecruiter(recruiter, company, companyJobs = [], contactViews = EMPTY_CONTACT_VIEWS) {
   const verificationStatus = resolveVerificationStatus(company);
   const docs = Array.isArray(company?.verificationDocs) && company.verificationDocs.length > 0
     ? company.verificationDocs.map(d => ({ docType: d.docType, docUrl: d.docUrl, fileName: d.fileName || '' }))
@@ -57,6 +58,9 @@ function formatRecruiter(recruiter, company, companyJobs = []) {
     id: recruiter.id,
     email: recruiter.email,
     registeredAt: recruiter.createdAt || null,
+    lastActiveAt: recruiter.lastActiveAt || null,
+    // How often and how soon its recruiters look at applicants' phone and email (contactViews.js).
+    contactViews,
     hasCompanyProfile: Boolean(company),
     companyName: company?.name || 'Recruiter (No Company Profile)',
     verified: verificationStatus === VERIFICATION_STATUS.APPROVED,
@@ -90,7 +94,9 @@ exports.getAllRecruiters = async (req, res, next) => {
     // ORDER BY "id" approximates the previous natural (insertion) order: ids are
     // time-prefixed hex strings. The final ordering is the status sort below.
     const { rows: recruiters } = await db.query(
-      'SELECT "id", "email", "createdAt" FROM "User" WHERE "role" = $1 ORDER BY "id"',
+      // "lastActiveAt": when the recruiter last used the portal (set by the main backend's auth
+      // middleware, at most every 5 minutes; null = not seen since 2026-12-02).
+      'SELECT "id", "email", "createdAt", "lastActiveAt" FROM "User" WHERE "role" = $1 ORDER BY "id"',
       ['RECRUITER']
     );
     if (recruiters.length === 0) {
@@ -109,13 +115,32 @@ exports.getAllRecruiters = async (req, res, next) => {
       [companyIds]
     );
 
+    // Contact-detail looks (main backend ContactReveal, one row per press of the eye), one row per
+    // company and candidate, and how many different candidates applied to each company.
+    const [{ rows: looks }, { rows: applicantRows }] = await Promise.all([
+      db.query(
+        `SELECT "companyId", "profileId", count(*)::int AS "views",
+                min("createdAt") AS "firstViewedAt", max("createdAt") AS "lastViewedAt",
+                (array_agg("appliedAt" ORDER BY "createdAt"))[1] AS "appliedAt"
+           FROM "ContactReveal" WHERE "companyId" = ANY($1::text[]) GROUP BY 1, 2`,
+        [companyIds]
+      ),
+      db.query(
+        `SELECT j."companyId", count(DISTINCT a."studentId")::int AS "applicants"
+           FROM "Application" a JOIN "Job" j ON j."id" = a."jobId"
+          WHERE j."companyId" = ANY($1::text[]) GROUP BY 1`,
+        [companyIds]
+      )
+    ]);
+    const contactViews = summariseContactViews(looks, new Map(applicantRows.map((r) => [r.companyId, r.applicants])));
+
     const recruitersWithJobs = recruiters.map(recruiter => {
       const company = companies.find(c => c.userId === recruiter.id);
       const companyJobs = company
         ? jobs.filter(j => j.companyId === company.id).map(formatCompanyJob)
         : [];
 
-      return formatRecruiter(recruiter, company, companyJobs);
+      return formatRecruiter(recruiter, company, companyJobs, (company && contactViews.get(company.id)) || EMPTY_CONTACT_VIEWS);
     });
 
     recruitersWithJobs.sort((a, b) => {

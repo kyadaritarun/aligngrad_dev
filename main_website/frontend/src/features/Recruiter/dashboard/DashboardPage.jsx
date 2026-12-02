@@ -147,7 +147,7 @@ export default function DashboardPage({ company, user, jobs, canSeeCandidates, t
         </div>
       </div>
 
-      <CandidateProfileDrawer candidate={profile} onClose={() => setProfile(null)} />
+      <CandidateProfileDrawer candidate={profile} token={token} onClose={() => setProfile(null)} />
     </div>
   );
 }

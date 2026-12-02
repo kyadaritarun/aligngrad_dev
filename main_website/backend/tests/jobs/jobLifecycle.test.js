@@ -10,6 +10,7 @@ const { prisma } = require('../../src/infrastructure/database');
 const recruiter = require('../../src/modules/recruiters/recruiter.controller');
 const student = require('../../src/modules/students/student.controller');
 const { expiryFrom, isJobOpen, runJobRetention } = require('../../src/modules/jobs/jobLifecycle.service');
+const { invalidate } = require('../../src/shared/cache/ttlCache');
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -103,6 +104,23 @@ test('an expired job is gone from its public page', async () => {
   assert.strictEqual(res.statusCode, 404);
 });
 
+test('a paused job has no public page, and gets it back when resumed', async () => {
+  const { company } = await makeRecruiter();
+  const createdAt = new Date();
+  const job = await prisma.job.create({
+    data: { companyId: company.id, title: 'On hold', description: 'x', createdAt, activeDays: 30, expiresAt: expiryFrom(createdAt, 30), status: 'PAUSED', isPaused: true }
+  });
+  const paused = fakeRes();
+  await student.getPublicJobBrief({ params: { jobId: job.id } }, paused);
+  assert.strictEqual(paused.statusCode, 404);
+
+  await prisma.job.update({ where: { id: job.id }, data: { status: 'ACTIVE', isPaused: false } });
+  invalidate('jobs:'); // what resuming through the recruiter route does
+  const open = fakeRes();
+  await student.getPublicJobBrief({ params: { jobId: job.id } }, open);
+  assert.strictEqual(open.statusCode, 200, JSON.stringify(open.body));
+});
+
 test('retention slims old jobs, deletes older ones, and keeps a job someone was hired from', async () => {
   const { company } = await makeRecruiter();
   const now = new Date();
@@ -175,4 +193,35 @@ test('the candidate job list is cached, cleared when a recruiter posts, and leav
   invalidate('jobs:');
   assert.ok(!(await list()).includes('Already over'));
   assert.ok(after.length > before.length);
+});
+
+test('candidates see when each job was last verified: the recruiter’s last visit, or the posting date', async () => {
+  const { jobVerifiedAt } = require('../../src/modules/jobs/jobLifecycle.service');
+  const posted = new Date(Date.now() - 10 * DAY);
+  const seenAt = new Date(Date.now() - 2 * DAY);
+  assert.strictEqual(jobVerifiedAt({ createdAt: posted }, null).getTime(), posted.getTime(), 'never seen: the posting date');
+  assert.strictEqual(jobVerifiedAt({ createdAt: posted }, seenAt).getTime(), seenAt.getTime(), 'seen after posting');
+  assert.strictEqual(jobVerifiedAt({ createdAt: seenAt }, posted).getTime(), seenAt.getTime(), 'a visit before posting does not count');
+  assert.strictEqual(jobVerifiedAt({}, null), null);
+
+  const { user, company } = await makeRecruiter();
+  await prisma.user.updateMany({ where: { id: user.id }, data: { lastActiveAt: seenAt } });
+  const job = await prisma.job.create({
+    data: { companyId: company.id, title: 'Verified job', description: 'x', createdAt: posted, activeDays: 30, expiresAt: expiryFrom(posted, 30) }
+  });
+  const candidate = await prisma.user.create({ data: { email: `verified${seq}@x.example`, password: 'x', role: 'STUDENT' } });
+  await prisma.profile.create({ data: { userId: candidate.id, name: 'Checker', skills: [] } });
+
+  invalidate('jobs:');
+  const list = fakeRes();
+  await student.getJobs({ user: { id: candidate.id, role: 'STUDENT' } }, list);
+  assert.strictEqual(list.statusCode, 200);
+  const listed = list.body.find((item) => item.id === job.id);
+  assert.strictEqual(new Date(listed.verifiedAt).getTime(), seenAt.getTime());
+  assert.ok(!('userId' in listed.company), 'the recruiter’s account id stays private');
+
+  const brief = fakeRes();
+  await student.getPublicJobBrief({ params: { jobId: job.id } }, brief);
+  assert.strictEqual(brief.statusCode, 200, JSON.stringify(brief.body));
+  assert.strictEqual(new Date(brief.body.verifiedAt).getTime(), seenAt.getTime());
 });

@@ -4,7 +4,7 @@
 import { getApplicationStage } from '../../../utils/hiringProgress';
 import { formatLongDate, formatShortDate } from '../../../utils/format';
 import { effectiveScore, findSkill } from '../candidates/candidateData';
-import { CLOSING_SOON_DAYS, closingDate, daysLeft, isPaused, jobCounts } from '../dashboard/dashboardData';
+import { CLOSING_SOON_DAYS, closingDate, daysLeft, endTime, isPaused, jobCounts } from '../dashboard/dashboardData';
 
 export { CLOSING_SOON_DAYS, closingDate, daysLeft, isPaused, jobCounts };
 
@@ -13,8 +13,12 @@ const lower = (value) => String(value || '').toLowerCase();
 
 /* ----------------------------------------------------------------- jobs ---- */
 
-/** Which tab a job sits in. Closed jobs only exist in older data (the portal can't close a job). */
-export const jobTab = (job) => (job.status === 'CLOSED' ? 'closed' : isPaused(job) ? 'paused' : 'active');
+/**
+ * Which tab a job sits in: Closed (only older data; the portal can't close a job), Ended (its
+ * listing period is over, paused or not), Paused, or Active.
+ */
+export const jobTab = (job, now = Date.now()) =>
+  job.status === 'CLOSED' ? 'closed' : daysLeft(job, now) === 0 ? 'ended' : isPaused(job) ? 'paused' : 'active';
 
 /** "Full-time" / "Part-time", from the pay field the post filled (as the post-a-job wizard saves it). */
 function hoursOf(job) {
@@ -58,19 +62,21 @@ export const barLabels = (job) => (Array.isArray(job.requirements) ? job.require
 
 /**
  * The closing line under a job: `tone` is 'warn' for the last few days.
- * Jobs are removed by the server once createdAt + activeDays passes, paused or not.
+ * Once the listing ends (paused or not) candidates can't see the job or apply; the server clears
+ * its details JOB_ARCHIVE_AFTER_DAYS (30) later. Editing the listing length reopens it.
  */
 export function closingInfo(job, now = Date.now()) {
   const left = daysLeft(job, now);
   const date = closingDate(job);
-  if (jobTab(job) === 'closed') return { tone: 'calm', text: 'Closed' };
-  if (left === 0) return { tone: 'warn', text: 'Listing period over · removed at the next refresh' };
+  const tab = jobTab(job, now);
+  if (tab === 'closed') return { tone: 'calm', text: 'Closed' };
+  if (tab === 'ended') return { tone: 'calm', text: `Ended ${date} · hidden from candidates · edit the listing length to reopen` };
   if (isPaused(job)) return { tone: 'calm', text: `Hidden from candidates while paused · listing ends ${date}` };
   if (left <= CLOSING_SOON_DAYS) return { tone: 'warn', text: `Closes ${date} · ${plural(left, 'day')} left` };
   return { tone: 'calm', text: `Closes ${date}` };
 }
 
-const expiryTime = (job) => new Date(job.createdAt).getTime() + (job.activeDays || 30) * 24 * 60 * 60 * 1000;
+const expiryTime = endTime;
 
 export const JOB_SORTS = [
   ['closing', 'Closing soonest'],

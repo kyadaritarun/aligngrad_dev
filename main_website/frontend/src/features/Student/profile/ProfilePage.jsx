@@ -173,6 +173,8 @@ export default function ProfilePage({ data, user, token, focus, generalDone, vid
         <SkillsDialog
           skills={data.skills}
           techSkills={techSkills}
+          lockedUntil={data.skillsLockedUntil || null}
+          changeDays={data.skillChangeDays || 0}
           onClose={close}
           onSave={async (skills) => {
             const result = await onSaveProfile({ skills });

@@ -115,4 +115,17 @@ function startJobRetention(prisma, { runOncePer = require('../../infrastructure/
   };
 }
 
-module.exports = { expiryFrom, jobExpiry, isJobExpired, isJobOpen, runJobRetention, startJobRetention };
+/**
+ * When an open job was last confirmed live, for candidates ("Verified active 2 days ago"): the later
+ * of when it was posted and when its recruiter last used the portal (User.lastActiveAt, written by
+ * modules/recruiters/recruiterActivity.js). Candidates only see open jobs, so this means "open, and
+ * the recruiter was on AlignGrad then". null when neither date is known.
+ */
+function jobVerifiedAt(job, recruiterLastActiveAt) {
+  const times = [job?.createdAt, recruiterLastActiveAt]
+    .map((value) => (value ? new Date(value).getTime() : NaN))
+    .filter((time) => Number.isFinite(time));
+  return times.length ? new Date(Math.max(...times)) : null;
+}
+
+module.exports = { expiryFrom, jobExpiry, isJobExpired, isJobOpen, jobVerifiedAt, runJobRetention, startJobRetention };

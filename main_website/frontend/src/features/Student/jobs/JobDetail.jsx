@@ -3,7 +3,7 @@ import { BadgeCheck, CheckCircle2, Download, GraduationCap, Lock, Plus, Share2 }
 import { BODY, CARD, GRADIENT, HEADING_FONT, INK, MUTED, PRIMARY, SECONDARY, SMALL, SOFT } from '../profile/profileTheme';
 import { ConfirmDialog } from '../profile/ui';
 import { downloadJobBrief } from './jobBriefPdf';
-import { closesText, companyOf, evaluateBars, initialOf, kindText, lines, payText, placeText, tileColor } from './jobsData';
+import { closesText, companyOf, evaluateBars, initialOf, kindText, lines, payText, placeText, postedText, tileColor } from './jobsData';
 
 function Tile({ name, size }) {
   return (
@@ -60,7 +60,8 @@ export default function JobDetail({ job, profile, onOpenApply, onTakeTest, onAdd
     ['Openings', job.openings],
     ['Experience', job.desiredExperience],
     ['Education', job.preferredEducation],
-    ['Applications close', closesText(job)]
+    ['Applications close', closesText(job)],
+    ['Last verified active', postedText(job.verifiedAt)] // posting date or the recruiter's last visit, whichever is later
   ].filter(([, value]) => value);
   const tasks = lines(job.roleResponsibilities);
   const rounds = Array.isArray(job.selectionProcess) ? job.selectionProcess : [];

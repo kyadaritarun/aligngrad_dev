@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Building2, CircleCheck, Clock, RefreshCw, Briefcase, RotateCcw } from 'lucide-react';
+import { Activity, Building2, CircleCheck, Clock, RefreshCw, Briefcase, RotateCcw } from 'lucide-react';
 import { useAdminData } from '../../app/AdminDataContext.jsx';
 import { useNavigation } from '../../app/NavigationContext.jsx';
 import { usePageActive } from '../../app/PageActiveContext.js';
@@ -16,8 +16,8 @@ import SearchInput from '../../components/ui/SearchInput.jsx';
 import { Loading } from '../../components/ui/States.jsx';
 import Tabs from '../../components/ui/Tabs.jsx';
 import { countBy, paginate } from '../../utils/collections.js';
-import { DEFAULT_FILTERS, DEFAULT_SORT, describeSort, filterCompanies, isDefaultView, sortCompanies } from '../../utils/companies.js';
-import { formatDate, plural } from '../../utils/format.js';
+import { ACTIVE_DAYS, DEFAULT_FILTERS, DEFAULT_SORT, describeSort, filterCompanies, isDefaultView, isRecentlyActive, lastActiveText, sortCompanies } from '../../utils/companies.js';
+import { formatDate, formatDateTime, plural } from '../../utils/format.js';
 import { COMPANY_TABS, verificationMeta } from '../../utils/verification.js';
 import CompanyDrawer from './CompanyDrawer.jsx';
 
@@ -38,10 +38,11 @@ export default function CompaniesPage({ params }) {
   const [order, setOrder] = useState(null); // the ids the drawer steps through, fixed when it opened
   const [section, setSection] = useState('overview'); // the drawer's tab
   const arrivedOnCompany = Boolean(params?.id);
+  const [now] = useState(() => Date.now()); // "Active 3 hours ago" is measured from when the page opened
 
   const list = useMemo(() => recruiters.data || [], [recruiters.data]);
   const counts = useMemo(() => countBy(list, TAB_TESTS), [list]);
-  const filtered = useMemo(() => sortCompanies(filterCompanies(list, { tab, query, ...filters }), sort), [list, tab, query, filters, sort]);
+  const filtered = useMemo(() => sortCompanies(filterCompanies(list, { tab, query, ...filters, now }), sort), [list, tab, query, filters, sort, now]);
   const info = paginate(filtered, page, PAGE_SIZE);
 
   // The drawer steps through the list as it was when it opened. A company that leaves the filtered list
@@ -165,6 +166,37 @@ export default function CompaniesPage({ params }) {
       render: (c) => (c.jobs || []).length
     },
     {
+      // When the recruiter last used the portal (User.lastActiveAt, from the main backend's sign-in check).
+      header: 'Last active',
+      headerClassName: 'font-bold',
+      headerNode: (
+        <ColumnMenu label="Last active" active={sort.key === 'active' || filters.active !== 'all'}>
+          <MenuGroup title="Sort">
+            {sortOption('active-sort', 'active', 'desc', 'Most recent first')}
+            {sortOption('active-sort', 'active', 'asc', 'Longest inactive first')}
+          </MenuGroup>
+          <MenuGroup title="Show">
+            {filterOption('active-show', 'active', 'all', 'All companies')}
+            {filterOption('active-show', 'active', 'recent', `Active in the last ${ACTIVE_DAYS} days`)}
+            {filterOption('active-show', 'active', 'quiet', `Not active for ${ACTIVE_DAYS}+ days`)}
+          </MenuGroup>
+        </ColumnMenu>
+      ),
+      render: (c) => {
+        const text = lastActiveText(c.lastActiveAt, now);
+        const exact = formatDateTime(c.lastActiveAt) || undefined;
+        return isRecentlyActive(c, now) ? (
+          <span title={exact}>
+            <Pill tone="ok">{text}</Pill>
+          </span>
+        ) : (
+          <span title={exact} className="text-muted">
+            {text}
+          </span>
+        );
+      }
+    },
+    {
       header: 'Submitted',
       headerClassName: 'font-bold',
       headerNode: (
@@ -195,6 +227,7 @@ export default function CompaniesPage({ params }) {
   ];
 
   const totalJobs = list.reduce((sum, c) => sum + (c.jobs || []).length, 0);
+  const activeCount = list.filter((c) => isRecentlyActive(c, now)).length;
 
   return (
     <>
@@ -210,11 +243,12 @@ export default function CompaniesPage({ params }) {
 
       {recruiters.error && <LoadError className="mb-4" what="the companies" message={recruiters.error} onRetry={recruiters.reload} />}
 
-      <section aria-label="Company totals" className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <section aria-label="Company totals" className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
         <KpiCard label="Total companies" value={list.length} hint="Registered recruiters" icon={Building2} />
         <KpiCard label="Pending review" value={counts.PENDING ?? 0} hint="Waiting for your decision" icon={Clock} tone="warn" />
         <KpiCard label="Approved" value={counts.APPROVED ?? 0} hint="Can post jobs and gigs" icon={CircleCheck} tone="ok" />
         <KpiCard label="Jobs posted" value={totalJobs} hint="Across all companies" icon={Briefcase} tone="info" />
+        <KpiCard label="Active this week" value={activeCount} hint={`Recruiters who used the portal in the last ${ACTIVE_DAYS} days`} icon={Activity} tone="ok" />
       </section>
 
       <Panel>

@@ -2,7 +2,9 @@ import { ArrowUpDown, FileText, Mail, UserRound } from 'lucide-react';
 import { SelectControl } from '../../components/AccountControls';
 import { MUTED } from '../../components/accountStyles';
 import { formatLongDate, formatShortDate } from '../../../../utils/format';
-import { PAGE_SIZES, emailOf, locationOf, matchBand, stageLabel } from '../jobsData';
+import { PAGE_SIZES, locationOf, matchBand, stageLabel } from '../jobsData';
+import { ContactToggle } from '../../components/ContactReveal';
+import { useContactReveal } from '../../components/useContactReveal';
 
 const MATCH_COLOUR = {
   high: 'text-[#17794F]',
@@ -112,7 +114,39 @@ function Pagination({ page, pages, pageSize, total, onPage, onPageSize }) {
  * last column holds Manage (kept from the previous page) and View profile, and stays
  * pinned to the right edge when the table scrolls. `rows` is the current page only.
  */
-export default function ApplicationsTable({ rows, total, page, pages, pageSize, onPage, onPageSize, sortBy, onSort, showJob, resumeBusyId, onProfile, onManage, onResume, empty }) {
+/** The Email and Phone cells of one row: masked until the eye is pressed (useContactReveal). */
+function ContactCells({ row, token }) {
+  const s = row.student || {};
+  const contact = useContactReveal(row.student, { token, jobId: row.job?.id });
+  return (
+    <>
+      <td className={`${TD} ${MUTED}`}>
+        <div className="flex items-center gap-1">
+          {contact.email ? (
+            contact.shown ? (
+              <a href={`mailto:${contact.email}`} title={contact.email} className={`inline-flex max-w-[200px] items-center gap-1.5 rounded-[4px] hover:text-[#0F7A55] hover:underline ${FOCUS}`}>
+                <Mail className="size-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{contact.email}</span>
+              </a>
+            ) : (
+              <span className="inline-flex max-w-[200px] items-center gap-1.5">
+                <Mail className="size-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{contact.email}</span>
+              </span>
+            )
+          ) : (
+            '—'
+          )}
+          <ContactToggle contact={contact} name={s.name || 'the candidate'} compact />
+        </div>
+        {contact.error && <span role="alert" className="block whitespace-normal text-[12px] text-[#B42318]">{contact.error}</span>}
+      </td>
+      <td className={`${TD} ${MUTED}`}>{contact.phone ? (contact.shown ? <a href={`tel:${contact.phone.replace(/\s+/g, '')}`} className="hover:underline">{contact.phone}</a> : contact.phone) : '—'}</td>
+    </>
+  );
+}
+
+export default function ApplicationsTable({ rows, total, page, pages, pageSize, onPage, onPageSize, sortBy, onSort, showJob, resumeBusyId, onProfile, onManage, onResume, empty, token }) {
   return (
     <section aria-labelledby="applicants-title" className="overflow-hidden rounded-[12px] border border-[#E4E6EA] bg-white">
       <h2 id="applicants-title" className="sr-only">
@@ -144,7 +178,6 @@ export default function ApplicationsTable({ rows, total, page, pages, pageSize, 
               rows.map((row) => {
                 const s = row.student || {};
                 const name = s.name || 'Unnamed candidate';
-                const email = emailOf(row);
                 const location = locationOf(s);
                 return (
                   <tr key={row.app.id} className="group">
@@ -169,17 +202,7 @@ export default function ApplicationsTable({ rows, total, page, pages, pageSize, 
                         {showJob && <span className="mt-0.5 self-start rounded-[6px] bg-[#E3F1EE] px-1.5 py-px text-[11px] font-semibold text-[#0F7A55]">{row.job.title}</span>}
                       </div>
                     </td>
-                    <td className={`${TD} ${MUTED}`}>
-                      {email ? (
-                        <a href={`mailto:${email}`} title={email} className={`inline-flex max-w-[200px] items-center gap-1.5 rounded-[4px] hover:text-[#0F7A55] hover:underline ${FOCUS}`}>
-                          <Mail className="size-3.5 shrink-0" aria-hidden="true" />
-                          <span className="truncate">{email}</span>
-                        </a>
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                    <td className={`${TD} ${MUTED}`}>{s.phone || '—'}</td>
+                    <ContactCells row={row} token={token} />
                     <td className={TD}>
                       <span className="block max-w-[150px] truncate" title={location}>
                         {location || <span className={MUTED}>—</span>}

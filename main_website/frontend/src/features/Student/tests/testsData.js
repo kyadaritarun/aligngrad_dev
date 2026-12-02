@@ -8,6 +8,12 @@ import { companyOf } from '../home/homeData';
 
 export { formatShortDate };
 
+/** "9 Dec, 3:05 pm": when a skill's test can be taken again (the server's retakeAt). */
+export function retakeText(value) {
+  const date = new Date(value);
+  return `${formatShortDate(date)}, ${date.toLocaleTimeString('en-GB', { hour: 'numeric', minute: '2-digit', hour12: true })}`;
+}
+
 /** Right answers needed for a verified score (the server's passMark for 10 questions). */
 export const PASS_MARK = 7;
 /** A test session lasts 30 minutes on the server (TestSession.expiresAt). */

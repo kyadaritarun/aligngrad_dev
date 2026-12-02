@@ -29,6 +29,9 @@ model User {
   role      String // "STUDENT" or "RECRUITER"
   regNo     String?  @unique
   createdAt DateTime @default(now()) @db.Timestamptz(3)
+  // When a recruiter last used the portal: set by middleware/auth.js at most every few minutes
+  // (modules/recruiters/recruiterActivity.js). Null = not seen since 2026-12-02. Shown in admin_ws.
+  lastActiveAt DateTime? @db.Timestamptz(3)
 
   // Password Reset Fields
   resetPasswordToken    String?
@@ -65,6 +68,9 @@ model Profile {
   profilePic         String?
   resumeUrl          String?
   skills             Json          @default("[]") // Skill[]
+  // When the candidate last changed their declared skills (student.controller.js updateProfile);
+  // the next change opens SKILL_CHANGE_DAYS later. Null = never changed since 2026-12-02.
+  skillsChangedAt    DateTime?     @db.Timestamptz(3)
   tests              TestAttempt[]
   bio                String?
   nationality        String?
@@ -207,6 +213,22 @@ model TestAttempt {
   passed    Boolean
   createdAt DateTime @default(now()) @db.Timestamptz(3)
 
+  @@index([profileId])
+}
+
+// A recruiter pressed the eye to see a candidate's phone and email (main backend
+// recruiter.controller.js revealCandidateContact). One row per press; admin_ws sums them per
+// company to show how often, and how soon after applying, recruiters look at contact details.
+model ContactReveal {
+  id          String    @id @default(dbgenerated("lpad(to_hex(floor(extract(epoch from clock_timestamp()))::bigint), 8, '0') || substr(md5(random()::text || clock_timestamp()::text), 1, 16)"))
+  companyId   String // Company.id
+  recruiterId String // User.id of the recruiter who pressed it
+  profileId   String // the candidate's Profile.id
+  jobId       String? // the job of the application this view relates to
+  appliedAt   DateTime? @db.Timestamptz(3) // when that application was made
+  createdAt   DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([companyId])
   @@index([profileId])
 }
 

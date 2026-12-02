@@ -53,6 +53,12 @@ const mockClient = {
     throw new Error('The in-memory test store cannot run raw SQL; test that code against PostgreSQL.');
   },
   user: {
+    // recruiterActivity: where { id, OR: [{ lastActiveAt: null }, { lastActiveAt: { lt } }] }
+    updateMany: async ({ where = {}, data = {} } = {}) => {
+      const rows = mockDb.users.filter(u => mockRowMatches(u, where));
+      rows.forEach(u => Object.assign(u, data));
+      return { count: rows.length };
+    },
     findUnique: async ({ where }) => {
       const field = Object.keys(where)[0];
       return mockDb.users.find(u => u[field] === where[field]) || null;
@@ -68,12 +74,7 @@ const mockClient = {
     },
     findMany: async ({ where = {} } = {}) => {
       if (!where || Object.keys(where).length === 0) return mockDb.users;
-      return mockDb.users.filter(u => {
-        for (const k of Object.keys(where)) {
-          if (u[k] !== where[k]) return false;
-        }
-        return true;
-      });
+      return mockDb.users.filter(u => mockRowMatches(u, where)); // equality, { in }, null, { lt, gt, ... }
     },
     create: async ({ data }) => {
       const newUser = { id: generateHexId(), ...data, createdAt: new Date() };
@@ -159,7 +160,7 @@ const mockClient = {
         if (data.introVideoUrl !== undefined) mockDb.profiles[idx].introVideoUrl = data.introVideoUrl;
         if (data.username !== undefined) mockDb.profiles[idx].username = data.username;
         if (data.profilePic !== undefined) mockDb.profiles[idx].profilePic = data.profilePic;
-        for (const key of ['preferredWorkModes', 'preferredWorkTypes', 'preferredLocations', 'openToAnyLocation', 'isOnboarded']) {
+        for (const key of ['preferredWorkModes', 'preferredWorkTypes', 'preferredLocations', 'openToAnyLocation', 'isOnboarded', 'skillsChangedAt']) {
           if (data[key] !== undefined) mockDb.profiles[idx][key] = data[key];
         }
         return mockDb.profiles[idx];
@@ -274,7 +275,7 @@ const mockClient = {
           'stipendPartTime', 'stipendFullTime', 'duration',
           'roleResponsibilities', 'location', 'locationUrl', 'joiningMonth',
           'openings', 'edited', 'activeDays', 'opportunityType', 'showSalary',
-          'expiresAt', 'archivedAt', 'retainedAt', 'workMode'
+          'expiresAt', 'archivedAt', 'retainedAt', 'workMode', 'status', 'isPaused'
         ];
         fields.forEach(field => {
           if (data[field] !== undefined) {
@@ -348,6 +349,15 @@ const mockClient = {
       }
       return { count: initialCount - mockDb.applications.length };
     }
+  },
+  // Recruiter looks at a candidate's contact details (recruiter.controller.js revealCandidateContact).
+  contactReveal: {
+    create: async ({ data }) => {
+      const row = { id: generateHexId(), createdAt: new Date(), ...data };
+      (mockDb.contactReveals = mockDb.contactReveals || []).push(row);
+      return row;
+    },
+    findMany: async ({ where = {} } = {}) => (mockDb.contactReveals || []).filter(r => mockRowMatches(r, where)),
   },
   testAttempt: {
     create: async ({ data }) => {
@@ -738,6 +748,18 @@ const mockClient = {
       return row;
     },
     findUnique: async ({ where }) => mockDb.testSessions.find(t => t.id === where.id) || null,
+    // where: { userId, createdAt: { gte } }, orderBy: { createdAt: 'desc' } (select is ignored)
+    findMany: async ({ where = {}, orderBy } = {}) => {
+      const since = where.createdAt?.gte ? new Date(where.createdAt.gte) : null;
+      const rows = mockDb.testSessions.filter(t =>
+        (where.userId === undefined || t.userId === where.userId) &&
+        (!since || new Date(t.createdAt) >= since));
+      if (orderBy?.createdAt) {
+        const dir = orderBy.createdAt === 'desc' ? -1 : 1;
+        rows.sort((a, b) => (new Date(a.createdAt) - new Date(b.createdAt)) * dir);
+      }
+      return rows;
+    },
     update: async ({ where, data }) => {
       const idx = mockDb.testSessions.findIndex(t => t.id === where.id);
       if (idx === -1) return null;

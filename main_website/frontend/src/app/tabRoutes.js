@@ -13,6 +13,7 @@ const TAB_PATHS = {
     progress: '/applications',
     courses: '/courses',
     gigs: '/gigs',
+    referrals: '/referrals',
     support: '/support'
   },
   RECRUITER: {

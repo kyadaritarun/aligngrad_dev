@@ -13,7 +13,8 @@ import {
   Zap,
   GraduationCap,
   LayoutDashboard,
-  LifeBuoy
+  LifeBuoy,
+  Gift
 } from 'lucide-react';
 import { apiFetch, userMessage } from '../../../services/apiClient';
 import { generateResumePdf } from '../../../services/resumePdf';
@@ -41,6 +42,7 @@ const ApplicationsPage = lazyPage(() => import('../applications/ApplicationsPage
 const LearnPage = lazyPage(() => import('../learn/LearnPage'));
 const ProfilePage = lazyPage(() => import('../profile/ProfilePage'));
 const SupportPage = lazyPage(() => import('../../Support/SupportPage'));
+const ReferralPage = lazyPage(() => import('../referrals/ReferralPage'));
 const GigsPage = lazyPage(() => import('../gigs/GigsPage'));
 
 
@@ -443,6 +445,7 @@ export default function StudentLayout({ user, token, activeTab, setActiveTab, ta
     { id: 'progress', icon: ClipboardList, label: 'Your Job Progress', locked: !isComplete },
     { id: 'courses', icon: GraduationCap, label: 'Courses', locked: !isComplete },
     { id: 'gigs', icon: Zap, label: 'Gigs Marketplace', locked: !isComplete },
+    { id: 'referrals', icon: Gift, label: 'Referral bonus', locked: !isComplete },
     { id: 'support', icon: LifeBuoy, label: 'Help & support', locked: false },
   ];
 
@@ -501,7 +504,7 @@ export default function StudentLayout({ user, token, activeTab, setActiveTab, ta
   const isPremium = isPremiumCandidate(profile, user);
   // The Profile and Home pages paint their own background and padding; <main> must
   // not be a scroll container there so the Profile section bar can stick to the top.
-  const isFullBleedPage = ['profile', 'dashboard', 'opportunities', 'progress', 'gigs', 'tests', 'courses', 'support'].includes(activeTab) && !loading;
+  const isFullBleedPage = ['profile', 'dashboard', 'opportunities', 'progress', 'gigs', 'tests', 'courses', 'referrals', 'support'].includes(activeTab) && !loading;
 
   // The saved profile as the Profile page reads it (field names as the API uses them).
   const profileData = useMemo(() => ({
@@ -814,6 +817,8 @@ export default function StudentLayout({ user, token, activeTab, setActiveTab, ta
                 goToTab={goToTab}
               />
             )}
+
+            {activeTab === 'referrals' && <ReferralPage profile={profileData} goToTab={goToTab} />}
 
             {activeTab === 'support' && (
               <SupportPage

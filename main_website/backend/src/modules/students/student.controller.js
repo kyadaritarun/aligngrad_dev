@@ -7,9 +7,10 @@ const {
   getRequirementStatuses,
   calculateCandidateJobRecommendation
 } = require('../skills');
-const { isJobOpen, isJobExpired } = require('../jobs/jobLifecycle.service');
+const { isJobOpen, jobVerifiedAt } = require('../jobs/jobLifecycle.service');
 const { cached } = require('../../shared/cache/ttlCache');
 const { getQuizSkills } = require('../skills/quizSkills');
+const { profileBadges } = require('./profileBadges');
 const { UploadProblem, startVideoUpload } = require('../uploads/directUpload');
 const env = require('../../config/env');
 const { evaluateAnswers, toCandidateQuestions } = require('../jobs/screeningQuestions');
@@ -47,6 +48,26 @@ function publicCompany(company) {
 // A candidate's own screening answers, without the server's MCQ right/wrong mark.
 const candidateAnswers = (answers) => (Array.isArray(answers) ? answers.map(({ isCorrect, ...answer }) => answer) : []);
 
+// ---- How often a candidate may change their declared skills (SKILL_CHANGE_DAYS) ----
+// Every profile save sends the whole skills list, so only a real difference (a skill added or
+// removed, or a self-rating changed) counts as a change.
+const SKILL_LOCK_DAY_MS = 24 * 60 * 60 * 1000;
+const skillsKey = (skills) => (Array.isArray(skills) ? skills : [])
+  .filter((skill) => skill && skill.name)
+  .map((skill) => `${String(skill.name).trim().toLowerCase()}:${skill.rating ?? ''}`)
+  .sort()
+  .join('|');
+
+/** When this profile may change its skills again; null when it can now. */
+function skillsLockedUntil(profile, days = env.SKILL_CHANGE_DAYS, now = Date.now()) {
+  if (!(days > 0) || !profile?.skillsChangedAt) return null;
+  const until = new Date(new Date(profile.skillsChangedAt).getTime() + days * SKILL_LOCK_DAY_MS);
+  return until.getTime() > now ? until : null;
+}
+
+// The profile as the candidate gets it: plus when their skills open again and the rule's length.
+const withSkillLock = (profile) => ({ ...profile, skillsLockedUntil: skillsLockedUntil(profile), skillChangeDays: env.SKILL_CHANGE_DAYS });
+
 exports.getProfile = async (req, res) => {
   try {
     const profile = await prisma.profile.findUnique({
@@ -60,7 +81,8 @@ exports.getProfile = async (req, res) => {
       select: { plan: true }
     });
     res.json({
-      ...profile,
+      ...withSkillLock(profile),
+      badges: profileBadges(profile, await getQuizSkills()),
       plan: user?.plan || 'FREE'
     });
   } catch (err) {
@@ -203,6 +225,26 @@ exports.updateProfile = async (req, res) => {
       skillsWithMCQs = await getQuizSkills();
     }
 
+    // Declared skills change at most once every SKILL_CHANGE_DAYS. A new profile's first list is
+    // free (it doesn't start the clock); skill tests change skills through submitSkillTest instead.
+    let nextSkills;
+    let skillsChangedAt;
+    if (skills && existingProfile) {
+      nextSkills = reconcileSkills(skills, existingProfile.skills, skillsWithMCQs);
+      if (skillsKey(nextSkills) !== skillsKey(existingProfile.skills)) {
+        const lockedUntil = skillsLockedUntil(existingProfile);
+        if (lockedUntil) {
+          const when = lockedUntil.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+          return res.status(429).json({
+            error: `You can change your skills once every ${env.SKILL_CHANGE_DAYS} days. You can change them again on ${when}.`,
+            skillsLockedUntil: lockedUntil
+          });
+        }
+        const firstList = !existingProfile.skillsChangedAt && (existingProfile.skills || []).length === 0;
+        if (!firstList) skillsChangedAt = new Date();
+      }
+    }
+
     let profile;
     if (existingProfile) {
       profile = await prisma.profile.update({
@@ -213,7 +255,8 @@ exports.updateProfile = async (req, res) => {
           username: username === undefined ? undefined : username || null,
           profilePic,
           resumeUrl,
-          skills: skills ? reconcileSkills(skills, existingProfile.skills, skillsWithMCQs) : undefined,
+          skills: nextSkills,
+          skillsChangedAt,
           bio,
           nationality,
           gender,
@@ -260,7 +303,7 @@ exports.updateProfile = async (req, res) => {
         }
       });
     }
-    res.json(profile);
+    res.json({ ...withSkillLock(profile), badges: profileBadges(profile, skills ? skillsWithMCQs : await getQuizSkills()) });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Server error updating profile' });
@@ -279,10 +322,17 @@ function openJobsForCandidates() {
       orderBy: { createdAt: 'desc' },
       take: env.JOB_LIST_LIMIT
     });
+    // When each recruiter last used the portal: a job's "Verified active" date (jobVerifiedAt).
+    const recruiterIds = [...new Set(jobs.map((job) => job.company?.userId).filter(Boolean))];
+    const recruiters = recruiterIds.length
+      ? await prisma.user.findMany({ where: { id: { in: recruiterIds } }, select: { id: true, lastActiveAt: true } })
+      : [];
+    const lastActive = new Map(recruiters.map((user) => [user.id, user.lastActiveAt]));
     return jobs.map((job) => ({
       ...job,
       company: publicCompany(job.company),
-      screeningQuestions: toCandidateQuestions(job.screeningQuestions)
+      screeningQuestions: toCandidateQuestions(job.screeningQuestions),
+      verifiedAt: jobVerifiedAt(job, lastActive.get(job.company?.userId))
     }));
   });
 }
@@ -435,6 +485,29 @@ exports.submitTest = async (req, res) => {
   });
 };
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+const skillKey = (name) => String(name || '').trim().toLowerCase();
+
+// When a test started at `startedAt` lets its skill be tested again (null when the wait is off).
+function retakeAfter(startedAt, days = env.SKILL_TEST_RETAKE_DAYS) {
+  return days > 0 ? new Date(new Date(startedAt).getTime() + days * DAY_MS) : null;
+}
+
+// Skills this candidate must still wait on: lowercase skill name → Date it opens again.
+// The wait counts from the newest test STARTED for the skill, submitted or not.
+async function retakeDates(userId, days = env.SKILL_TEST_RETAKE_DAYS) {
+  const dates = new Map();
+  if (!(days > 0)) return dates;
+  const now = Date.now();
+  const started = await testSessionRepo.findStartedSince(userId, new Date(now - days * DAY_MS));
+  for (const s of started) {
+    const at = retakeAfter(s.createdAt, days);
+    const key = skillKey(s.skillName);
+    if (at.getTime() > now && !(dates.get(key) > at)) dates.set(key, at);
+  }
+  return dates;
+}
+
 exports.getTechnicalSkills = async (req, res) => {
   try {
     const profile = await prisma.profile.findUnique({
@@ -459,6 +532,7 @@ exports.getTechnicalSkills = async (req, res) => {
       const key = String(a.skillName || '').toLowerCase();
       if (!testedAt.has(key)) testedAt.set(key, a.createdAt);
     });
+    const waits = await retakeDates(req.user.id);
 
     // Filter skills locally using TECHNICAL_SKILLS Set
     const technicalSkills = skills
@@ -472,7 +546,9 @@ exports.getTechnicalSkills = async (req, res) => {
           hasQuiz: hasQuiz,
           canTestNow: hasQuiz,
           autoVerifiedForNow: !hasQuiz,
-          testedAt: testedAt.get(s.name.toLowerCase()) || null
+          testedAt: testedAt.get(s.name.toLowerCase()) || null,
+          retakeAt: waits.get(skillKey(s.name)) || null, // can't be tested again before this
+          retakeDays: env.SKILL_TEST_RETAKE_DAYS // wait after starting a test (0 = none)
         };
       });
 
@@ -551,6 +627,13 @@ exports.generateSkillTest = async (req, res) => {
       return res.status(403).json({ error: incompleteError });
     }
 
+    // One test per skill per SKILL_TEST_RETAKE_DAYS, counted from when the last one was started.
+    const retakeAt = (await retakeDates(req.user.id)).get(skillKey(skillName));
+    if (retakeAt) {
+      const when = retakeAt.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+      return res.status(429).json({ error: `You took the ${skillName} test recently. You can take it again on ${when}.`, retakeAt });
+    }
+
     const { questions, answerKey, questionIds } = await buildSkillTest(skillName);
     // Bank-only (Phase 4): if the bank cannot supply a full test, fail rather than
     // generate dynamically.
@@ -575,7 +658,7 @@ exports.generateSkillTest = async (req, res) => {
 
     // Only client-safe fields leave the server: id (ordinal), question, options.
     console.log('[assessment] generated', { skillName, sessionId: session.id, served: questions.length });
-    res.json({ sessionId: session.id, skillName, questions });
+    res.json({ sessionId: session.id, skillName, questions, retakeAt: retakeAfter(session.createdAt) });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Server error generating skill test' });
@@ -723,6 +806,7 @@ exports.submitSkillTest = async (req, res) => {
       skillName: session.skillName,
       results,               // [{ correct: boolean }] aligned to served question order
       topics: [...byTopic.values()], // [{ name, correct, total }] per subtopic served
+      retakeAt: retakeAfter(session.createdAt), // this skill can't be tested again before this
       skills: updatedSkills,
     });
   } catch (err) {
@@ -880,10 +964,20 @@ exports.getPublicJobBrief = async (req, res) => {
     // Shared links can be opened by many people at once: the public view is cached for 30 s.
     const job = await cached(`jobs:brief:${jobId}`, JOB_LIST_TTL_MS, async () => {
       const row = await prisma.job.findUnique({ where: { id: jobId }, include: { company: true } });
-      return row ? { ...row, company: publicCompany(row.company), screeningQuestions: toCandidateQuestions(row.screeningQuestions) } : null;
+      if (!row) return null;
+      const recruiter = row.company?.userId
+        ? await prisma.user.findUnique({ where: { id: row.company.userId }, select: { lastActiveAt: true } })
+        : null;
+      return {
+        ...row,
+        company: publicCompany(row.company),
+        screeningQuestions: toCandidateQuestions(row.screeningQuestions),
+        verifiedAt: jobVerifiedAt(row, recruiter?.lastActiveAt)
+      };
     });
 
-    if (!job || job.status === 'CLOSED' || isJobExpired(job)) {
+    // Only open jobs have a public page: paused, closed and ended ones answer "not found".
+    if (!job || !isJobOpen(job)) {
       return res.status(404).json({ error: 'Job not found or expired' });
     }
 

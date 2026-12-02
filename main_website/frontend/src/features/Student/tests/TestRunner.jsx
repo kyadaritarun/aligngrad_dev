@@ -6,7 +6,7 @@ import { layerTarget } from '../profile/floatingList';
 import { BODY, HEADING_FONT, INK, MUTED, PRIMARY, SECONDARY } from '../profile/profileTheme';
 import { ConfirmDialog, ErrorBanner, Spinner } from '../profile/ui';
 import { companyOf, initialOf, payText, placeText, tileColor } from '../home/homeData';
-import { PASS_MARK, TEST_MINUTES, clock, focusTopics, formatShortDate, looksLikeCode, parseQuestion } from './testsData';
+import { PASS_MARK, TEST_MINUTES, clock, focusTopics, formatShortDate, looksLikeCode, parseQuestion, retakeText } from './testsData';
 
 const PANEL = 'rounded-[16px] border border-[#E1E5F2] bg-white shadow-[0_1px_2px_rgba(14,27,61,0.04),0_8px_24px_-18px_rgba(14,27,61,0.25)]';
 const WARN_MS = 5 * 60 * 1000;
@@ -45,12 +45,15 @@ function CodeBlock({ lang, code }) {
  * while the sidebar slides back into view. Questions come from
  * POST /student/tests/generate (no answers) and are scored by POST /student/tests/submit.
  * `onFinished()` refreshes the profile, skills and jobs after a result.
+ * A skill can be tested once every `retakeDays` (server: SKILL_TEST_RETAKE_DAYS), counted from
+ * when a test is started; `retakeAt` is when this skill opens again (null = it's open now).
  */
-export default function TestRunner({ test, previous, testedAt, token, jobs, sidebarExpanded, onClose, onFinished, onOpenJob, goToTab }) {
+export default function TestRunner({ test, previous, testedAt, retakeAt = null, retakeDays = 0, token, jobs, sidebarExpanded, onClose, onFinished, onOpenJob, goToTab }) {
   const skill = test.skill;
   const [stage, setStage] = useState('intro'); // intro | loading | asking | done
   const [error, setError] = useState('');
   const [unavailable, setUnavailable] = useState(false);
+  const [waitUntil, setWaitUntil] = useState(retakeAt); // set: no new test of this skill before then
   const [quiz, setQuiz] = useState(null); // { sessionId, questions, startedAt, before }
   const [answers, setAnswers] = useState([]);
   const [index, setIndex] = useState(0);
@@ -92,10 +95,13 @@ export default function TestRunner({ test, previous, testedAt, token, jobs, side
       if (!res.ok || !Array.isArray(body.questions) || body.questions.length === 0) {
         // 502 "Not enough questions" = the question bank has no test for this skill yet.
         if (res.status === 502) setUnavailable(true);
+        // 429 with retakeAt = this skill was tested recently (a plain 429 is the rate limit).
+        else if (res.status === 429 && body.retakeAt) setWaitUntil(body.retakeAt);
         else setError(res.ok ? SERVER_MESSAGE : body.error || SERVER_MESSAGE);
         setStage('intro');
         return;
       }
+      setWaitUntil(body.retakeAt || null);
       setQuiz({ sessionId: body.sessionId, questions: body.questions, startedAt: Date.now(), before: previous });
       setAnswers(body.questions.map(() => null));
       setIndex(0);
@@ -185,15 +191,17 @@ export default function TestRunner({ test, previous, testedAt, token, jobs, side
           <Point icon={<Clock className="size-4" />} title={`${TEST_MINUTES} minutes`} note="The clock starts when you press Start" tone="bg-[#FFF3E0] text-[#8A3F06]" />
           {previous > 0 && <Point icon={<AlertCircle className="size-4" />} title={`Your new score replaces ${previous}/10`} note="Even if it’s lower" tone="bg-[#FFF1E8] text-[#9A3412]" />}
           <Point icon={<Check className="size-4" />} title={`${PASS_MARK} or more right is verified`} note="Recruiters see verified scores" tone="bg-[#E8EEFF] text-[#0B3FA8]" />
+          {retakeDays > 0 && <Point icon={<Clock className="size-4" />} title={`One ${skill} test every ${retakeDays} ${retakeDays === 1 ? 'day' : 'days'}`} note="Pressing Start uses your try, even if you don’t submit" tone="bg-[#FFF1E8] text-[#9A3412]" />}
         </ul>
         <p className={`m-0 rounded-[12px] bg-[#F4F6FE] px-4 py-3 ${BODY}`}>Find a quiet place and do it on your own. Interviewers ask about these skills too.</p>
         <ErrorBanner message={error} />
         {unavailable && <p className="m-0 rounded-[12px] bg-[#FFF3E0] px-4 py-3 font-semibold text-[#8A3F06]">A {skill} test isn’t ready yet. Keep {skill} on your profile as a self-rated skill for now.</p>}
+        {!unavailable && waitUntil && <p className="m-0 rounded-[12px] bg-[#FFF3E0] px-4 py-3 font-semibold text-[#8A3F06]">You took the {skill} test recently. You can take it again on {retakeText(waitUntil)}.</p>}
         <div className="flex flex-wrap justify-end gap-2.5">
           <button type="button" onClick={() => goToTab?.('courses', { skill })} className={`${SECONDARY} h-12 px-5`}>
             <GraduationCap aria-hidden="true" className="size-4" /> Learn {skill} first
           </button>
-          {!unavailable && (
+          {!unavailable && !waitUntil && (
             <button type="button" onClick={start} disabled={stage === 'loading'} className={`${PRIMARY} h-12 px-7 text-[16px]!`}>
               {stage === 'loading' && <Spinner />}
               {stage === 'loading' ? 'Getting your questions…' : 'Start test'}
@@ -289,9 +297,13 @@ export default function TestRunner({ test, previous, testedAt, token, jobs, side
           {expired && (
             <div className="flex flex-col gap-2 rounded-[12px] bg-[#FFF3E0] px-3.5 py-3">
               <span className="font-semibold text-[#8A3F06]">Time’s up for this test.</span>
-              <button type="button" onClick={restart} className={`${SECONDARY} h-9 self-start px-3 text-[14px]!`}>
-                <RotateCcw aria-hidden="true" className="size-4" /> Start again
-              </button>
+              {waitUntil ? (
+                <span className="text-[14px] text-[#8A3F06]">You can take it again on {retakeText(waitUntil)}.</span>
+              ) : (
+                <button type="button" onClick={restart} className={`${SECONDARY} h-9 self-start px-3 text-[14px]!`}>
+                  <RotateCcw aria-hidden="true" className="size-4" /> Start again
+                </button>
+              )}
             </div>
           )}
         </aside>
@@ -393,9 +405,13 @@ export default function TestRunner({ test, previous, testedAt, token, jobs, side
                 <button type="button" onClick={onClose} className={`${PRIMARY} h-11 px-5`}>
                   Back to skills
                 </button>
-                <button type="button" onClick={restart} className={`${SECONDARY} h-11 px-4`}>
-                  <RotateCcw aria-hidden="true" className="size-4" /> Retake test
-                </button>
+                {waitUntil ? (
+                  <span className={`self-center text-[14px] ${MUTED}`}>Retake on {retakeText(waitUntil)}</span>
+                ) : (
+                  <button type="button" onClick={restart} className={`${SECONDARY} h-11 px-4`}>
+                    <RotateCcw aria-hidden="true" className="size-4" /> Retake test
+                  </button>
+                )}
                 {!result.passed && (
                   <button type="button" onClick={() => goToTab?.('courses', { skill })} className={`${SECONDARY} h-11 px-4`}>
                     <GraduationCap aria-hidden="true" className="size-4" /> Learn {skill}

@@ -156,12 +156,39 @@ test('recruiters see contact details only for candidates who applied to their co
     return res.body;
   };
   const byName = { Applicant: await detail(applicant.profile.id), Stranger: await detail(stranger.user.id) };
-  assert.strictEqual(byName.Applicant.phone, '9999999999');
-  assert.strictEqual(byName.Applicant.email, applicant.user.email);
+  // Applicants: phone and email arrive masked; the eye (revealCandidateContact) shows them.
+  assert.strictEqual(byName.Applicant.phone, '•••••••999');
+  assert.strictEqual(byName.Applicant.email, `c•••@x.example`);
+  assert.strictEqual(byName.Applicant.contactMasked, true);
+  assert.strictEqual(byName.Applicant.dob, '2000-01-01', 'other personal details stay for applicants');
   for (const field of ['phone', 'dob', 'email', 'nationality', 'gender']) {
     assert.ok(!(field in byName.Stranger), `${field} hidden`);
   }
   assert.strictEqual(byName.Stranger.name, 'Stranger', 'the rest stays');
+
+  // The applicants list masks them too.
+  const jobs = fakeRes();
+  await recruiter.getCompanyJobs({ user }, jobs);
+  assert.strictEqual(jobs.statusCode, 200);
+  const listed = jobs.body.find((j) => j.id === job.id).applications[0].student;
+  assert.strictEqual(listed.phone, '•••••••999');
+  assert.strictEqual(listed.email, 'c•••@x.example');
+
+  // The eye: real details for an applicant, recorded each time; refused (and not recorded) for anyone else.
+  const reveal = async (candidateId, body = {}) => {
+    const res = fakeRes();
+    await recruiter.revealCandidateContact({ user, params: { candidateId }, body }, res);
+    return res;
+  };
+  const shown = await reveal(applicant.profile.id, { jobId: job.id });
+  assert.strictEqual(shown.statusCode, 200, JSON.stringify(shown.body));
+  assert.deepStrictEqual(shown.body, { phone: '9999999999', email: applicant.user.email });
+  await reveal(applicant.user.id);
+  const refused = await reveal(stranger.profile.id);
+  assert.strictEqual(refused.statusCode, 403);
+  const looks = await prisma.contactReveal.findMany({ where: { companyId: company.id } });
+  assert.strictEqual(looks.length, 2, 'one row per press, none for the refused one');
+  assert.ok(looks.every((r) => r.profileId === applicant.profile.id && r.jobId === job.id && r.recruiterId === user.id && r.appliedAt));
 });
 
 // ---- S2/G3 and S1/G1: public company page and answer keys -------------------------------

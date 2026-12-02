@@ -47,6 +47,11 @@ const env = {
   DB_POOL_MAX: parseInt(process.env.DB_POOL_MAX, 10) || 10,
   DB_POOL_TIMEOUT: parseInt(process.env.DB_POOL_TIMEOUT, 10) || 10,
   JWT_SECRET: process.env.JWT_SECRET,
+  // The admin portal's sign-in (modules/auth/auth.controller.js). No built-in values: without
+  // both, sign-in answers 503 and names what is missing. Quote a password that contains # in .env
+  // (ADMIN_PASSWORD='...'), or dotenv cuts it off at the #.
+  ADMIN_EMAIL: (process.env.ADMIN_EMAIL || '').trim(),
+  ADMIN_PASSWORD: process.env.ADMIN_PASSWORD || '',
   ADMIN_FRONTEND_URL: process.env.ADMIN_FRONTEND_URL || '',
   // Optional Redis (redis://:password@host:6379): request limits shared by every admin server
   // process. Empty → each process counts in its own memory. Can be the same Redis as the main site
@@ -70,6 +75,10 @@ const env = {
   // without it, emails to candidates have no "Open Help & support" button.
   CANDIDATE_PORTAL_URL: process.env.CANDIDATE_PORTAL_URL || ''
 };
+
+if (!env.ADMIN_EMAIL || !env.ADMIN_PASSWORD) {
+  console.warn('[config] ADMIN_EMAIL / ADMIN_PASSWORD are not set in admin_ws/backend/.env: admin sign-in is turned off until they are.');
+}
 
 module.exports = env;
 

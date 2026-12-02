@@ -5,6 +5,7 @@ import { PLATFORM_UNLOCK_PERCENT } from '../../../utils/profileCompleteness';
 import { BODY, CARD, GRADIENT, GRADIENT_X, HEADING_FONT, INK, MUTED, PAGE, PRIMARY, SECONDARY, SMALL, SOFT, TONES } from './profileTheme';
 import SectionBar from './SectionBar';
 import { Spinner } from './ui';
+import ProfileBadges from '../../../components/ProfileBadges';
 
 // What each missing item from getProfileCompletionDetails asks the candidate to do.
 const TODO = {
@@ -271,6 +272,7 @@ export default function ProfileOverview({ data, sectionItems, scrollTarget, comp
           <div className="flex min-w-0 flex-[1_1_260px] flex-col">
             <span className={`${HEADING_FONT} break-words text-[22px] font-bold ${INK}`}>{data.name || 'Add your name'}</span>
             {educationLine && <span className={`text-[15px] ${BODY}`}>{educationLine}</span>}
+            <ProfileBadges badges={data.badges} className="mt-2" />
           </div>
           <button type="button" onClick={() => onAction('edit')} className={`${PRIMARY} h-10 px-4`}>
             <Pencil aria-hidden="true" className="size-4" /> Edit

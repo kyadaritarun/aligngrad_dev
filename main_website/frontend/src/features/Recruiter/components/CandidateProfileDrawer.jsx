@@ -6,6 +6,11 @@ import { openResumePdfInNewTab } from '../../../services/resumePdf';
 import { PRIMARY_BUTTON, SECONDARY_BUTTON, avatarTint } from './accountStyles';
 import { recordViewedCandidate } from '../../../utils/recentCandidateViews';
 import { rankProjectsForJob } from '../../../utils/projectRelevance';
+import { apiFetch } from '../../../services/apiClient';
+import { formatLongDate } from '../../../utils/format';
+import { ContactToggle } from './ContactReveal';
+import { useContactReveal } from './useContactReveal';
+import ProfileBadges from '../../../components/ProfileBadges';
 
 const SOCIAL_PLATFORMS = [
   { key: 'linkedin', showKey: 'showLinkedin', label: 'LinkedIn', icon: Link, color: 'text-[#0F7A55] ' },
@@ -19,7 +24,7 @@ const SOCIAL_PLATFORMS = [
   { key: 'kaggle', showKey: 'showKaggle', label: 'Kaggle', icon: Globe, color: 'text-sky-600 ' },
 ];
 
-export default function CandidateProfileDrawer({ candidate, onClose, job }) {
+export default function CandidateProfileDrawer({ candidate, onClose, job, token }) {
   const recordedCandIdRef = useRef(null);
   const [generatingResume, setGeneratingResume] = useState(false);
   const [sortByRelevance, setSortByRelevance] = useState(true);
@@ -71,6 +76,33 @@ export default function CandidateProfileDrawer({ candidate, onClose, job }) {
     }
   }, [candId, candidate]);
 
+  // The candidate's last test per skill: GET /recruiter/candidates/:id/tests → { tests: [{ skillName, score, passed, testedAt }] }.
+  // Results are kept with the id they belong to, so another candidate shows "Loading" until theirs arrive.
+  const [testResults, setTestResults] = useState({ id: null, tests: [], error: '' });
+  useEffect(() => {
+    if (!candId || !token) return undefined;
+    let cancelled = false;
+    (async () => {
+      let next;
+      try {
+        const res = await apiFetch(`/recruiter/candidates/${encodeURIComponent(candId)}/tests`, { token });
+        const body = await res.json().catch(() => ({}));
+        next = res.ok && Array.isArray(body.tests)
+          ? { id: candId, tests: body.tests, error: '' }
+          : { id: candId, tests: [], error: 'Test results couldn’t load.' };
+      } catch {
+        next = { id: candId, tests: [], error: 'Test results couldn’t load. Check your connection.' };
+      }
+      if (!cancelled) setTestResults(next);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [candId, token]);
+  const testsLoaded = testResults.id === candId;
+  // Phone and email arrive masked; the eye shows them and the server records each look.
+  const contact = useContactReveal(candidate, { token, jobId: job?.id });
+
   if (!candidate) return null;
 
   const socialLinks = candidate.socialLinks || {};
@@ -101,6 +133,7 @@ export default function CandidateProfileDrawer({ candidate, onClose, job }) {
               <span className="rounded-[6px] bg-[#E3F1EE] px-2 py-0.5 text-[11px] font-semibold text-[#0F7A55]">Candidate Dossier</span>
             </div>
             {candidate.username && <p className="m-0 mt-0.5 text-[13px] font-semibold text-[#0F7A55]">@{candidate.username}</p>}
+            <ProfileBadges badges={candidate.badges} className="mt-1.5" />
           </div>
         </div>
       }
@@ -119,7 +152,7 @@ export default function CandidateProfileDrawer({ candidate, onClose, job }) {
         <>
           {/* The two blocks below sit outside the sliding panel so their fixed positioning is not affected by it. */}
           {/* Off-screen Resume Template for PDF generation */}
-          <ResumePdfTemplate id={templateId} candidate={candidate} />
+          <ResumePdfTemplate id={templateId} candidate={contact.shown ? { ...candidate, email: contact.email, phone: contact.phone } : candidate} />
 
           {/* Project Video Demo Player Modal */}
           {selectedProjVideo && (
@@ -197,18 +230,30 @@ export default function CandidateProfileDrawer({ candidate, onClose, job }) {
 
           {/* Contact / Metadata */}
           <div className="bg-white border border-[#E4E6EA] rounded-[12px] p-4 sm:p-5 space-y-3">
-            <h4 className="m-0 text-[15px] leading-[1.45] text-[#023836] pb-2 border-b border-[#EEF0F3]"><span className="inline-flex items-center gap-1.5 font-semibold">Contact & Info</span></h4>
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-[#EEF0F3]">
+              <h4 className="m-0 text-[15px] leading-[1.45] text-[#023836]"><span className="inline-flex items-center gap-1.5 font-semibold">Contact & Info</span></h4>
+              <ContactToggle contact={contact} name={candidate.name || 'the candidate'} />
+            </div>
+            {contact.error && <p role="alert" className="m-0 text-[12.5px] text-rose-700">{contact.error}</p>}
             <div className="bg-[#F8FBFA] border border-[#EEF0F3] p-3.5 rounded-[8px] text-[13px] space-y-2.5">
-              {candidate.email && (
+              {contact.email && (
                 <div className="flex items-center gap-2.5 text-slate-700">
                   <Mail className="w-4 h-4 text-[#0F7A55] shrink-0" />
-                  <span className="text-[#023836] font-medium truncate">{candidate.email}</span>
+                  {contact.shown ? (
+                    <a href={`mailto:${contact.email}`} className="text-[#023836] font-medium truncate hover:underline">{contact.email}</a>
+                  ) : (
+                    <span className="text-[#023836] font-medium truncate">{contact.email}</span>
+                  )}
                 </div>
               )}
-              {candidate.phone && (
+              {contact.phone && (
                 <div className="flex items-center gap-2.5 text-slate-700">
                   <Phone className="w-4 h-4 text-[#0F7A55] shrink-0" />
-                  <span className="text-[#023836] font-medium">{candidate.phone}</span>
+                  {contact.shown ? (
+                    <a href={`tel:${contact.phone.replace(/\s+/g, '')}`} className="text-[#023836] font-medium hover:underline">{contact.phone}</a>
+                  ) : (
+                    <span className="text-[#023836] font-medium">{contact.phone}</span>
+                  )}
                 </div>
               )}
               {candidate.nationality && (
@@ -344,6 +389,33 @@ export default function CandidateProfileDrawer({ candidate, onClose, job }) {
               )}
             </div>
           </div>
+
+          {/* Skill tests: the last test the candidate took for each skill */}
+          {token && (
+            <div className="bg-white border border-[#E4E6EA] rounded-[12px] p-4 sm:p-5 space-y-3">
+              <h4 className="m-0 text-[15px] leading-[1.45] text-[#023836] pb-2 border-b border-[#EEF0F3]"><span className="inline-flex items-center gap-1.5 font-semibold">Skill tests</span></h4>
+              {!testsLoaded ? (
+                <p className="m-0 text-[13px] text-slate-500">Loading test results…</p>
+              ) : testResults.error ? (
+                <p className="m-0 text-[13px] text-rose-700">{testResults.error}</p>
+              ) : testResults.tests.length === 0 ? (
+                <p className="m-0 text-[13px] text-slate-500">No skill tests taken yet.</p>
+              ) : (
+                <ul className="m-0 list-none p-0 divide-y divide-[#EEF0F3]">
+                  {testResults.tests.map((t) => (
+                    <li key={t.skillName} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 text-[13px]">
+                      <span className="min-w-[96px] font-semibold text-[#023836]">{t.skillName}</span>
+                      <span className="font-semibold tabular-nums text-[#023836]">{Math.round(Number(t.score) / 10)}/10 right</span>
+                      <span className={`px-1.5 py-0.5 rounded-[6px] border text-[11px] font-semibold ${t.passed ? 'bg-emerald-100 text-emerald-900 border-emerald-400' : 'bg-amber-50 text-amber-900 border-amber-300'}`}>
+                        {t.passed ? 'Passed' : 'Not passed'}
+                      </span>
+                      <span className="ml-auto text-slate-500">Last tested {formatLongDate(t.testedAt)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
 
           {/* Experience */}
           <div className="bg-white border border-[#E4E6EA] rounded-[12px] p-4 sm:p-5 space-y-3">

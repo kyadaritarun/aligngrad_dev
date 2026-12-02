@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_SORT, describeSort, filterCompanies, isDefaultView, sortCompanies } from './companies.js';
+import { DEFAULT_SORT, contactViewsText, describeSort, filterCompanies, firstLookText, isDefaultView, isRecentlyActive, lastActiveText, sortCompanies } from './companies.js';
 
 const company = (id, name, extra = {}) => ({
   id,
@@ -128,4 +128,64 @@ test('isDefaultView is false as soon as anything is changed', () => {
   assert.equal(isDefaultView({ ...base, filters: { jobs: 'with', submitted: 'all' } }), false);
   assert.equal(isDefaultView({ ...base, filters: { jobs: 'all', submitted: 'no' } }), false);
   assert.equal(isDefaultView({ ...base, tab: 'PENDING' }), false);
+});
+
+// ---- Last active (User.lastActiveAt) ---------------------------------------------------------
+const NOW = Date.parse('2026-12-02T12:00:00Z');
+const HOUR = 60 * 60 * 1000;
+const ago = (ms) => new Date(NOW - ms).toISOString();
+const activity = [
+  company('7a0000000000000000000001', 'Recent', { lastActiveAt: ago(2 * HOUR) }),
+  company('7a0000000000000000000002', 'Quiet', { lastActiveAt: ago(10 * 24 * HOUR) }),
+  company('7a0000000000000000000003', 'Never', { lastActiveAt: null }),
+  company('7a0000000000000000000004', 'Today', { lastActiveAt: ago(10 * 60 * 1000) })
+];
+
+test('last active reads as words, from the last hour to a date', () => {
+  assert.equal(lastActiveText(null, NOW), 'Not seen yet');
+  assert.equal(lastActiveText('not a date', NOW), 'Not seen yet');
+  assert.equal(lastActiveText(ago(10 * 60 * 1000), NOW), 'Active in the last hour');
+  assert.equal(lastActiveText(ago(HOUR), NOW), 'Active 1 hour ago');
+  assert.equal(lastActiveText(ago(5 * HOUR), NOW), 'Active 5 hours ago');
+  assert.equal(lastActiveText(ago(30 * HOUR), NOW), 'Active yesterday');
+  assert.equal(lastActiveText(ago(5 * 24 * HOUR), NOW), 'Active 5 days ago');
+  assert.match(lastActiveText('2026-10-02T10:00:00Z', NOW), /^Last active 2 Oct 2026$/);
+});
+
+test('active means the recruiter used the portal in the last 7 days', () => {
+  assert.equal(isRecentlyActive(activity[0], NOW), true);
+  assert.equal(isRecentlyActive(activity[1], NOW), false);
+  assert.equal(isRecentlyActive(activity[2], NOW), false, 'never seen is not active');
+  assert.equal(isRecentlyActive({ lastActiveAt: ago(7 * 24 * HOUR) }, NOW), true, 'exactly 7 days still counts');
+});
+
+test('last active sorts most recent first or longest inactive first, never-seen last in both', () => {
+  assert.deepEqual(names(sortCompanies(activity, { key: 'active', dir: 'desc' })), ['Today', 'Recent', 'Quiet', 'Never']);
+  assert.deepEqual(names(sortCompanies(activity, { key: 'active', dir: 'asc' })), ['Quiet', 'Recent', 'Today', 'Never']);
+  assert.equal(describeSort({ key: 'active', dir: 'desc' }), 'most recently active first');
+  assert.equal(describeSort({ key: 'active', dir: 'asc' }), 'longest inactive first');
+});
+
+test('the active filter keeps recently active or quiet companies (quiet includes never seen)', () => {
+  assert.deepEqual(names(filterCompanies(activity, { active: 'recent', now: NOW })), ['Recent', 'Today']);
+  assert.deepEqual(names(filterCompanies(activity, { active: 'quiet', now: NOW })), ['Quiet', 'Never']);
+  assert.equal(filterCompanies(activity, { active: 'all', now: NOW }).length, 4);
+  assert.equal(isDefaultView({ sort: DEFAULT_SORT, filters: { jobs: 'all', submitted: 'all', active: 'quiet' }, tab: 'all' }), false);
+});
+
+// ---- Contact views (ContactReveal) ------------------------------------------------------------
+test('contact views read as words', () => {
+  assert.equal(contactViewsText(null), 'No applicants yet');
+  assert.equal(contactViewsText({ views: 0, candidates: 0, applicants: 0 }), 'No applicants yet');
+  assert.equal(contactViewsText({ views: 0, candidates: 0, applicants: 3 }), 'Not yet · 3 applicants');
+  assert.equal(contactViewsText({ views: 12, candidates: 8, applicants: 20 }), '12 times for 8 of 20 applicants');
+  assert.equal(contactViewsText({ views: 1, candidates: 1, applicants: 1 }), '1 time for 1 of 1 applicant');
+});
+
+test('the first look after applying reads as hours or days', () => {
+  assert.equal(firstLookText(null), '');
+  assert.equal(firstLookText(0.4), 'Usually within an hour of applying');
+  assert.equal(firstLookText(1), 'Usually 1 hour after applying');
+  assert.equal(firstLookText(5.6), 'Usually 6 hours after applying');
+  assert.equal(firstLookText(72), 'Usually 3 days after applying');
 });

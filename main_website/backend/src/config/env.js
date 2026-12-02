@@ -71,6 +71,18 @@ const env = {
   JOB_DELETE_AFTER_DAYS: parseInt(process.env.JOB_DELETE_AFTER_DAYS, 10) || 365,
   // Most open jobs a candidate's job list returns (newest first). Keeps that request bounded.
   JOB_LIST_LIMIT: parseInt(process.env.JOB_LIST_LIMIT, 10) || 500,
+  // Days a candidate waits before taking the same skill test again. The wait starts when a test
+  // is started (its questions have been seen), submitted or not; other skills stay open.
+  // 0 turns the wait off; missing or not a number → 7.
+  SKILL_TEST_RETAKE_DAYS: Number.isNaN(parseInt(process.env.SKILL_TEST_RETAKE_DAYS, 10))
+    ? 7
+    : Math.max(0, parseInt(process.env.SKILL_TEST_RETAKE_DAYS, 10)),
+  // Days between changes to a candidate's declared skills (adding, removing or re-rating one on
+  // their profile). Skill tests don't count, and a new profile's first list is free.
+  // 0 turns the limit off; missing or not a number → 30.
+  SKILL_CHANGE_DAYS: Number.isNaN(parseInt(process.env.SKILL_CHANGE_DAYS, 10))
+    ? 30
+    : Math.max(0, parseInt(process.env.SKILL_CHANGE_DAYS, 10)),
   // Frontend origins allowed to call this API from a browser, comma separated
   // (e.g. https://aligngrad.com,https://candidate.aligngrad.com). The origins of CLIENT_URL and the
   // portal URLs are always added. Empty → every origin is allowed (with a startup warning).

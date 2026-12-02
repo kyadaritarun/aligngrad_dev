@@ -508,7 +508,7 @@ export default function GigWorkspace({ gigs, selectedId, onSelect, onBack, onNew
       )}
       {gig && dialog?.kind === 'brief' && <BriefDialog gig={gig} onClose={() => setDialog(null)} />}
 
-      <CandidateProfileDrawer candidate={profile} onClose={() => setProfile(null)} />
+      <CandidateProfileDrawer candidate={profile} token={token} onClose={() => setProfile(null)} />
     </div>
   );
 }

@@ -168,9 +168,16 @@ const candidateIdSchema = {
   params: z.object({ candidateId: z.string().trim().min(1).max(64) })
 };
 
+// POST /recruiter/candidates/:candidateId/contact: optionally the job being viewed.
+const revealContactSchema = {
+  params: candidateIdSchema.params,
+  body: z.object({ jobId: z.string().trim().min(1).max(64).optional().nullable() }).strict()
+};
+
 module.exports = {
   candidateSearchSchema,
   candidateIdSchema,
+  revealContactSchema,
   verifyCompanySchema,
   postJobSchema,
   eligibleCountSchema,

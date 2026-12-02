@@ -29,6 +29,7 @@ import {
   placeText,
   postedText,
   sortJobs,
+  verifiedText,
   tabFor,
   tileColor
 } from './jobsData';
@@ -321,6 +322,7 @@ export default function JobsPage({ profile, user, token, jobs = [], isPremium, i
                           <span className={`shrink-0 text-[12.5px] ${MUTED}`}>{postedText(job.createdAt)}</span>
                         </span>
                         <span className={`text-[13.5px] ${BODY}`}>{[kindText(job), payText(job)].filter(Boolean).join(' · ')}</span>
+                        {job.verifiedAt && <span className="text-[12.5px] font-semibold text-[#0B5E41]">{verifiedText(job.verifiedAt)}</span>}
                         <StatusChip job={job} />
                       </button>
                     </li>

@@ -20,4 +20,13 @@ async function markUsed(id, { score, passed }, client = prisma) {
   return client.testSession.update({ where: { id }, data: { used: true, score, passed } });
 }
 
-module.exports = { create, findValidForUser, markUsed };
+// Tests this user started since a date, newest first. The retake wait counts from these.
+async function findStartedSince(userId, since, client = prisma) {
+  return client.testSession.findMany({
+    where: { userId, createdAt: { gte: since } },
+    select: { skillName: true, createdAt: true },
+    orderBy: { createdAt: 'desc' },
+  });
+}
+
+module.exports = { create, findValidForUser, markUsed, findStartedSince };

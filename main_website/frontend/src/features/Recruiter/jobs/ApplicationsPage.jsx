@@ -306,6 +306,7 @@ export default function ApplicationsPage({ job: initialJob = null, jobs = [], lo
           onManage={(row) => setManagingId(row.app.id)}
           onResume={openResume}
           empty={empty}
+          token={token}
         />
       </div>
 
@@ -318,7 +319,7 @@ export default function ApplicationsPage({ job: initialJob = null, jobs = [], lo
           ))}
       </div>
 
-      <CandidateProfileDrawer candidate={profile?.candidate || null} job={profile?.job || null} onClose={() => setProfile(null)} />
+      <CandidateProfileDrawer candidate={profile?.candidate || null} job={profile?.job || null} token={token} onClose={() => setProfile(null)} />
 
       {managing && <ManageApplicationModal key={managing.app.id} row={managing} token={token} onClose={() => setManagingId(null)} onSaved={onSaved} />}
     </div>

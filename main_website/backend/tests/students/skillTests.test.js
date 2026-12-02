@@ -106,3 +106,55 @@ test('the score is the number right, with a summary per subtopic', async () => {
   assert.strictEqual(python.verifiedRating, 8);
   assert.ok(python.testedAt, 'the date of the last test is returned');
 });
+
+// One test per skill per SKILL_TEST_RETAKE_DAYS, counted from when a test was started.
+const env = require('../../src/config/env');
+const DAY = 24 * 60 * 60 * 1000;
+
+test('setup: a JavaScript bank of 10 questions and a 7-day wait', async () => {
+  env.SKILL_TEST_RETAKE_DAYS = 7;
+  for (let i = 0; i < 10; i++) {
+    await prisma.question.create({
+      data: { skillName: 'JavaScript', subtopic: TOPICS[i % 3], difficulty: 'Medium', question: `JS question ${i + 1}?`, options: [`right ${i}`, `wrong ${i}a`, `wrong ${i}b`, `wrong ${i}c`], correctIndex: 0 }
+    });
+  }
+});
+
+test('the same skill can’t be started again until the wait is over', async () => {
+  const res = await call(controller.generateSkillTest, { user, body: { skillName: 'python' } });
+  assert.strictEqual(res.statusCode, 429, JSON.stringify(res.body));
+  assert.strictEqual(new Date(res.body.retakeAt).getTime(), new Date(session.createdAt).getTime() + 7 * DAY);
+  assert.match(res.body.error, /You can take it again on/);
+
+  const skills = await call(controller.getTechnicalSkills, { user });
+  const python = skills.body.technicalSkills.find((s) => s.name === 'Python');
+  assert.strictEqual(new Date(python.retakeAt).getTime(), new Date(session.createdAt).getTime() + 7 * DAY);
+  assert.strictEqual(python.retakeDays, 7);
+});
+
+test('another skill can still be started, and starting it starts its own wait', async () => {
+  const res = await call(controller.generateSkillTest, { user, body: { skillName: 'JavaScript' } });
+  assert.strictEqual(res.statusCode, 200, JSON.stringify(res.body));
+  assert.ok(res.body.retakeAt, 'the start response says when the skill opens again');
+
+  // Not submitted, but the questions were seen: the wait applies anyway.
+  const again = await call(controller.generateSkillTest, { user, body: { skillName: 'JavaScript' } });
+  assert.strictEqual(again.statusCode, 429);
+});
+
+test('the skill opens again once the wait has passed', async () => {
+  await prisma.testSession.update({ where: { id: session.id }, data: { createdAt: new Date(Date.now() - 7 * DAY - 60000) } });
+  const res = await call(controller.generateSkillTest, { user, body: { skillName: 'Python' } });
+  assert.strictEqual(res.statusCode, 200, JSON.stringify(res.body));
+});
+
+test('a wait of 0 days turns the limit off', async () => {
+  env.SKILL_TEST_RETAKE_DAYS = 0;
+  try {
+    const res = await call(controller.generateSkillTest, { user, body: { skillName: 'Python' } });
+    assert.strictEqual(res.statusCode, 200, JSON.stringify(res.body));
+    assert.strictEqual(res.body.retakeAt, null);
+  } finally {
+    env.SKILL_TEST_RETAKE_DAYS = 7;
+  }
+});

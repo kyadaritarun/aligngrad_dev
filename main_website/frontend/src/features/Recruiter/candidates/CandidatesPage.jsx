@@ -256,7 +256,7 @@ export default function CandidatesPage({ jobs, token, setAlertConfig }) {
                     <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Loading {active.name ? `${active.name}’s` : 'the'} profile…
                   </section>
                 ) : (
-                  <CandidateDossier cand={activeProfile} job={job} onViewProfile={viewProfile} onPlayProjectVideo={setProjectVideo} />
+                  <CandidateDossier cand={activeProfile} job={job} token={token} onViewProfile={viewProfile} onPlayProjectVideo={setProjectVideo} />
                 )}
               </div>
             </div>
@@ -270,7 +270,7 @@ export default function CandidatesPage({ jobs, token, setAlertConfig }) {
       {projectVideo && <ProjectVideo video={projectVideo} onClose={() => setProjectVideo(null)} />}
 
       {/* "View profile": the full candidate profile used across the recruiter portal (resume download inside). */}
-      <CandidateProfileDrawer candidate={profileCandidate} job={job} onClose={() => setProfileCandidate(null)} />
+      <CandidateProfileDrawer candidate={profileCandidate} job={job} token={token} onClose={() => setProfileCandidate(null)} />
     </div>
   );
 }

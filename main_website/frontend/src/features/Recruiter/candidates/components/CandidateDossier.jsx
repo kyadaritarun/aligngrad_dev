@@ -3,6 +3,9 @@ import { getApplicationStage, STAGE_CONFIG } from '../../../../utils/hiringProgr
 import { CARD, LINK, MUTED, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../components/accountStyles';
 import { applicationFor, educationLine, skillName } from '../candidateData';
 import { CandidateAvatar, Tag } from './bits';
+import { ContactToggle } from '../../components/ContactReveal';
+import { useContactReveal } from '../../components/useContactReveal';
+import ProfileBadges from '../../../../components/ProfileBadges';
 
 const SOCIAL = [
   ['linkedin', 'showLinkedin', 'LinkedIn', LinkIcon],
@@ -84,7 +87,9 @@ function JobBars({ job, comparison }) {
 }
 
 /** Right-hand panel: everything the old dossier showed, in the new theme. */
-export default function CandidateDossier({ cand, job, onViewProfile, onPlayProjectVideo }) {
+export default function CandidateDossier({ cand, job, token, onViewProfile, onPlayProjectVideo }) {
+  // Phone and email arrive masked; the eye shows them and the server records each look.
+  const contact = useContactReveal(cand, { token, jobId: job?.id });
   if (!cand) {
     return (
       <section aria-label="Selected candidate" className={`${CARD} flex flex-col items-center gap-2 p-10 text-center`}>
@@ -112,6 +117,7 @@ export default function CandidateDossier({ cand, job, onViewProfile, onPlayProje
             </h2>
             {cand.username && <span className="text-[13px] font-medium text-[#0F7A55]">@{cand.username}</span>}
             {meta && <span className={MUTED}>{meta}</span>}
+            <ProfileBadges badges={cand.badges} className="mt-1" />
           </div>
         </div>
         <button type="button" onClick={onViewProfile} className={`${SECONDARY_BUTTON} h-11 px-4`}>
@@ -146,19 +152,21 @@ export default function CandidateDossier({ cand, job, onViewProfile, onPlayProje
 
       <Section title="Contact details" icon={User}>
         <div className="flex flex-col gap-1.5">
-          {cand.email && (
+          {contact.canReveal && <ContactToggle contact={contact} name={cand.name || 'the candidate'} className="self-start -ml-2" />}
+          {contact.error && <span role="alert" className="text-[13px] text-[#B42318]">{contact.error}</span>}
+          {contact.email && (
             <span className="flex items-center gap-2 break-all">
               <Mail className={`size-4 shrink-0 ${MUTED}`} aria-hidden="true" />
-              {cand.email}
+              {contact.shown ? <a href={`mailto:${contact.email}`} className="hover:underline">{contact.email}</a> : contact.email}
             </span>
           )}
-          {cand.phone && (
+          {contact.phone && (
             <span className="flex items-center gap-2">
               <Phone className={`size-4 shrink-0 ${MUTED}`} aria-hidden="true" />
-              {cand.phone}
+              {contact.shown ? <a href={`tel:${contact.phone.replace(/\s+/g, '')}`} className="hover:underline">{contact.phone}</a> : contact.phone}
             </span>
           )}
-          {!cand.email && !cand.phone && <span className={MUTED}>Contact details show once the candidate applies to one of your jobs.</span>}
+          {!contact.email && !contact.phone && <span className={MUTED}>Contact details show once the candidate applies to one of your jobs.</span>}
         </div>
       </Section>
 

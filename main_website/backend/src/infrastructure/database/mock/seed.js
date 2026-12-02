@@ -8,6 +8,7 @@ const mockDb = {
   jobs: [],
   applications: [],
   testAttempts: [],
+  contactReveals: [],
   gigs: [],
   gigApplicants: [],
   gigMessages: [],

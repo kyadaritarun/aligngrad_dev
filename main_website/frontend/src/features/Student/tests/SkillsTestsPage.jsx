@@ -64,6 +64,8 @@ export default function SkillsTestsPage({ profile, techSkills = [], loading, job
   };
   const current = test ? skills.find((skill) => skill.name.toLowerCase() === test.skill.toLowerCase()) : null;
   const currentInfo = test ? techSkills.find((skill) => skill.name.toLowerCase() === test.skill.toLowerCase()) : null;
+  // When a skill's test opens again (set only while it's waiting; server: SKILL_TEST_RETAKE_DAYS).
+  const retakeAtOf = (name) => techSkills.find((skill) => skill.name.toLowerCase() === name.toLowerCase())?.retakeAt || null;
 
   const saveRating = async (name, value) => {
     setSaving(name);
@@ -107,7 +109,7 @@ export default function SkillsTestsPage({ profile, techSkills = [], loading, job
                       <Bar score={gap.score} need={gap.need} tone="bg-[#E0782F]" label={`${gap.name}: ${gap.score} out of 10, ${gap.need} needed`} />
                       <div className="flex gap-2">
                         <button type="button" onClick={() => open(gap.name, { need: gap.need, opens: gap.opens })} className={`${PRIMARY} h-10 flex-1`}>
-                          {gap.score > 0 ? 'Retake test' : 'Take test'}
+                          {retakeAtOf(gap.name) ? `Retake on ${formatShortDate(retakeAtOf(gap.name))}` : gap.score > 0 ? 'Retake test' : 'Take test'}
                         </button>
                         <button type="button" onClick={() => goToTab?.('courses', { skill: gap.name })} className={`${SECONDARY} h-10 flex-1`}>
                           Learn first
@@ -177,8 +179,8 @@ export default function SkillsTestsPage({ profile, techSkills = [], loading, job
                           </span>
                           <span className={`hidden md:block ${MUTED}`}>{skill.testedAt ? formatShortDate(skill.testedAt) : '—'}</span>
                           <span className={`order-last col-span-2 text-[14px] md:order-none md:col-span-1 md:text-[15px] ${BODY}`}>{jobsLine(skill.name, wasTested ? score : 0, jobs)}</span>
-                          <button type="button" onClick={() => open(skill.name)} aria-label={`${wasTested ? 'Retake' : 'Take'} ${skill.name} test`} className={`${LINK} justify-self-end text-[15px]`}>
-                            {wasTested ? 'Retake' : 'Take test'}
+                          <button type="button" onClick={() => open(skill.name)} aria-label={skill.retakeAt ? `${skill.name} test opens again on ${formatShortDate(skill.retakeAt)}` : `${wasTested ? 'Retake' : 'Take'} ${skill.name} test`} className={`${LINK} justify-self-end text-[15px]`}>
+                            {skill.retakeAt ? `Retake on ${formatShortDate(skill.retakeAt)}` : wasTested ? 'Retake' : 'Take test'}
                           </button>
                         </li>
                       );
@@ -195,6 +197,9 @@ export default function SkillsTestsPage({ profile, techSkills = [], loading, job
                     <span className={`${HEADING_FONT} font-bold ${INK}`}>Self-rated</span>
                   </h2>
                   <span className={MUTED}>No test for these yet. Recruiters see them marked “self-rated”.</span>
+                  {profile?.skillsLockedUntil && (
+                    <span className="text-[14px] font-semibold text-[#8A3F06]">You can change these ratings again on {formatShortDate(profile.skillsLockedUntil)}.</span>
+                  )}
                 </div>
                 {saveError && (
                   <p role="alert" className="m-0 text-[14px] font-medium text-[#B42318]">
@@ -209,7 +214,7 @@ export default function SkillsTestsPage({ profile, techSkills = [], loading, job
                         <span className={`text-[12.5px] ${MUTED}`}>{skill.technical ? 'Test coming soon' : 'No test for this skill'}</span>
                       </span>
                       <span className="flex items-center gap-1.5">
-                        <Dropdown id={`self-${skill.name}`} ariaLabel={`Your rating for ${skill.name}`} size="sm" value={String(skill.rating || 1)} onChange={(value) => saveRating(skill.name, value)} options={RATINGS} disabled={Boolean(saving)} className="w-[68px]" />
+                        <Dropdown id={`self-${skill.name}`} ariaLabel={`Your rating for ${skill.name}`} size="sm" value={String(skill.rating || 1)} onChange={(value) => saveRating(skill.name, value)} options={RATINGS} disabled={Boolean(saving) || Boolean(profile?.skillsLockedUntil)} className="w-[68px]" />
                         <span className={MUTED}>/10</span>
                       </span>
                     </li>
@@ -298,6 +303,8 @@ export default function SkillsTestsPage({ profile, techSkills = [], loading, job
           test={test}
           previous={currentInfo?.testedAt || currentInfo?.verifiedRating > 0 ? scoreOf(current || currentInfo) : 0}
           testedAt={currentInfo?.testedAt || null}
+          retakeAt={currentInfo?.retakeAt || null}
+          retakeDays={currentInfo?.retakeDays ?? techSkills[0]?.retakeDays ?? 0}
           token={token}
           jobs={jobs}
           sidebarExpanded={sidebarExpanded}

@@ -14,6 +14,7 @@ import { ConfirmDialog } from './components/Dialog';
 const TABS = [
   ['active', 'Active'],
   ['paused', 'Paused'],
+  ['ended', 'Ended'],
   ['closed', 'Closed']
 ];
 
@@ -61,14 +62,15 @@ export default function JobsPage({ jobs = [], loadError, token, goToTab, onViewA
   const [refreshing, setRefreshing] = useState(false);
 
   const counts = useMemo(() => {
-    const result = { active: 0, paused: 0, closed: 0 };
+    const result = { active: 0, paused: 0, ended: 0, closed: 0 };
     jobs.forEach((job) => {
       result[jobTab(job)] += 1;
     });
     return result;
   }, [jobs]);
-  // "Closed" only shows when older data has such jobs; the portal itself can't close one.
-  const tabs = TABS.filter(([id]) => id !== 'closed' || counts.closed > 0);
+  // "Ended" shows once a listing period is over; "Closed" only when older data has such jobs
+  // (the portal itself can't close one).
+  const tabs = TABS.filter(([id]) => (id !== 'ended' && id !== 'closed') || counts[id] > 0);
   const currentTab = tabs.some(([id]) => id === tab) ? tab : 'active';
 
   const visible = useMemo(

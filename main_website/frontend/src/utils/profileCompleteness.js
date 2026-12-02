@@ -62,6 +62,9 @@ export function isCompanyProfileComplete(company) {
 /**
  * Calculates a single overall profile completeness percentage (0 to 100%)
  * and identifies missing items dynamically based on all profile sections and fields.
+ * The server has a copy of this rule for the "Complete Profile" badge (backend
+ * modules/students/profileBadges.js profileCompletionPercent): change both together.
+ * tests/students/profileBadges.test.js fails if they disagree.
  */
 export function getProfileCompletionDetails(data = {}) {
   if (!data) return { percentage: 0, missingItems: [] };

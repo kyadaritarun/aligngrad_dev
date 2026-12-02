@@ -53,7 +53,7 @@ export default function JobCard({ job, pool, busy, onReview, onTogglePause, onEd
     tab === 'active' && { id: 'pause', label: 'Pause job', onSelect: onTogglePause },
     { id: 'details', label: 'View job details', onSelect: onDetails },
     { id: 'edit', label: 'Edit job', onSelect: onEdit },
-    { id: 'copy', label: 'Copy job link', onSelect: onCopyLink },
+    tab !== 'ended' && { id: 'copy', label: 'Copy job link', onSelect: onCopyLink }, // an ended job's link no longer opens
     { id: 'delete', label: 'Delete job', onSelect: onDelete, danger: true }
   ].filter(Boolean);
 

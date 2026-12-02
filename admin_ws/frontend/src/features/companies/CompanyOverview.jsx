@@ -1,10 +1,11 @@
-import { Briefcase, Building2, CalendarDays, FileText, Files, Globe, UserRound } from 'lucide-react';
+import { Activity, Briefcase, Building2, CalendarDays, Eye, FileText, Files, Globe, Timer, UserRound } from 'lucide-react';
 import Button from '../../components/ui/Button.jsx';
 import DetailList from '../../components/ui/DetailList.jsx';
 import { Panel, PanelBody, PanelHeader } from '../../components/ui/Panel.jsx';
 import { EmptyState } from '../../components/ui/States.jsx';
 import SafeLink from '../../components/SafeLink.jsx';
 import { formatDate, formatDateTime, isEmail, safeUrl } from '../../utils/format.js';
+import { contactViewsText, firstLookText, lastActiveText } from '../../utils/companies.js';
 import DecisionCard from './DecisionCard.jsx';
 
 // A plain address becomes a mail link; anything else is shown as text so it can't alter the link.
@@ -59,6 +60,14 @@ export default function CompanyOverview({ company, onUpdated, onOpenTab, onDraft
             action={docs > 0 && <Button size="sm" variant="ghost" onClick={() => onOpenTab('verification')}>View</Button>}
           />
           <Fact icon={CalendarDays} label="Registered" value={formatDate(company.registeredAt) || '—'} />
+          <Fact icon={Activity} label="Last active" value={company.lastActiveAt ? `${formatDateTime(company.lastActiveAt)} · ${lastActiveText(company.lastActiveAt)}` : 'Not seen yet'} />
+          <Fact icon={Eye} label="Contact details viewed" value={contactViewsText(company.contactViews)} />
+          {company.contactViews?.views > 0 && (
+            <>
+              <Fact icon={Timer} label="First look at contact" value={firstLookText(company.contactViews.medianHoursToFirstView) || '—'} />
+              <Fact icon={CalendarDays} label="Last contact view" value={formatDateTime(company.contactViews.lastViewedAt) || '—'} />
+            </>
+          )}
           <Fact icon={CalendarDays} label="Documents submitted" value={formatDateTime(company.verificationSubmittedAt) || 'Not yet'} />
           <Fact icon={CalendarDays} label="Last decision" value={reviewedAt ? `${reviewedAt}${company.verificationReviewedBy ? ` by ${company.verificationReviewedBy}` : ''}` : 'No decision yet'} />
         </ul>

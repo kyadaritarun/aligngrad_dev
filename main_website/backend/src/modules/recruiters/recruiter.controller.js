@@ -3,7 +3,8 @@ const { expiryFrom, isJobOpen } = require('../jobs/jobLifecycle.service');
 const { deleteS3ObjectFromUrl } = require('../../services/fileCleanup.service');
 const { buildRecruiterDemandProfile } = require('../skills/skillMatching.service');
 const { searchCandidates: searchCandidateCards, candidateFacets } = require('./candidateSearch.service');
-const { redactCandidateContact } = require('./candidateContact');
+const { maskCandidateContact, redactCandidateContact } = require('./candidateContact');
+const { profileBadges } = require('../students/profileBadges');
 const { toCandidateQuestions } = require('../jobs/screeningQuestions');
 const { rankProjectsByRequirements } = require('../skills/projectRelevance.service');
 const {
@@ -485,6 +486,7 @@ exports.getCompanyJobs = async (req, res) => {
     const jobs = await prisma.job.findMany({
       where: { companyId: company.id }
     });
+    const quizSkills = await getQuizSkills(); // for each applicant's profile badges
 
     const jobsWithApps = await Promise.all(jobs.map(async job => {
       const applications = await prisma.application.findMany({
@@ -504,7 +506,10 @@ exports.getCompanyJobs = async (req, res) => {
         }
         return {
           ...app,
+          // Phone and email masked: the eye on the page reveals them (revealCandidateContact).
           student: studentWithRankedProjects
+            ? { ...maskCandidateContact(studentWithRankedProjects), badges: profileBadges(studentWithRankedProjects, quizSkills) }
+            : studentWithRankedProjects
         };
       }));
 
@@ -588,10 +593,68 @@ exports.getCandidateDetail = async (req, res) => {
       applicantProfileIdsFor(company?.id)
     ]);
     if (!profile) return res.status(404).json({ error: 'Candidate not found' });
-    res.json(redactCandidateContact(profile, applicantIds));
+    res.json({ ...redactCandidateContact(profile, applicantIds), badges: profileBadges(profile, await getQuizSkills()) });
   } catch (err) {
     console.error('[candidates] detail failed:', err);
     res.status(500).json({ error: 'Server error loading the candidate' });
+  }
+};
+
+// The candidate's last skill test for each skill they've tested, newest first, for the
+// recruiter's profile drawer: { tests: [{ skillName, score (0-100, of 10 questions), passed, testedAt }] }.
+// Only results: questions and answers never leave the server. :candidateId is a Profile or User id.
+// The eye next to an applicant's masked phone and email: returns the real ones and records the
+// look (ContactReveal) for the admin portal. Only for candidates who applied to one of this
+// company's jobs; body.jobId (optional) names the job being viewed, else the latest application.
+exports.revealCandidateContact = async (req, res) => {
+  try {
+    const { candidateId } = req.params;
+    const company = await prisma.company.findUnique({ where: { userId: req.user.id } });
+    if (!company) return res.status(404).json({ error: 'Company profile not found' });
+    const profile = await prisma.profile.findFirst({ where: { OR: [{ id: candidateId }, { userId: candidateId }] } });
+    if (!profile) return res.status(404).json({ error: 'Candidate not found' });
+
+    const jobs = await prisma.job.findMany({ where: { companyId: company.id }, select: { id: true } });
+    const applications = jobs.length
+      ? await prisma.application.findMany({ where: { studentId: profile.id, jobId: { in: jobs.map((job) => job.id) } } })
+      : [];
+    if (applications.length === 0) {
+      return res.status(403).json({ error: 'Contact details show once the candidate applies to one of your jobs.' });
+    }
+    const latest = [...applications].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))[0];
+    const application = applications.find((app) => app.jobId === req.body?.jobId) || latest;
+
+    await prisma.contactReveal.create({
+      data: {
+        companyId: company.id,
+        recruiterId: req.user.id,
+        profileId: profile.id,
+        jobId: application.jobId,
+        appliedAt: application.createdAt || null
+      }
+    });
+    res.json({ phone: profile.phone || '', email: profile.email || '' });
+  } catch (err) {
+    console.error('[candidates] contact reveal failed:', err);
+    res.status(500).json({ error: 'Server error showing the contact details' });
+  }
+};
+
+exports.getCandidateTests = async (req, res) => {
+  try {
+    const { candidateId } = req.params;
+    const profile = await prisma.profile.findFirst({ where: { OR: [{ id: candidateId }, { userId: candidateId }] }, select: { id: true } });
+    if (!profile) return res.status(404).json({ error: 'Candidate not found' });
+    const attempts = await prisma.testAttempt.findMany({ where: { profileId: profile.id }, orderBy: { createdAt: 'desc' } });
+    const latest = new Map();
+    for (const a of attempts) {
+      const key = String(a.skillName || '').trim().toLowerCase();
+      if (key && !latest.has(key)) latest.set(key, { skillName: a.skillName, score: a.score, passed: a.passed, testedAt: a.createdAt });
+    }
+    res.json({ tests: [...latest.values()] });
+  } catch (err) {
+    console.error('[candidates] tests failed:', err);
+    res.status(500).json({ error: 'Server error loading the candidate’s test results' });
   }
 };
 
