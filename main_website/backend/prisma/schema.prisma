@@ -71,6 +71,8 @@ model Profile {
   // When the candidate last changed their declared skills (student.controller.js updateProfile);
   // the next change opens SKILL_CHANGE_DAYS later. Null = never changed since 2026-12-02.
   skillsChangedAt    DateTime?     @db.Timestamptz(3)
+  // The student turned on their shareable profile at /u/<username> (sheet case 9). Off by default.
+  publicProfile      Boolean       @default(false)
   tests              TestAttempt[]
   bio                String?
   nationality        String?
@@ -182,6 +184,11 @@ model Job {
   // slimmed (archivedAt) JOB_ARCHIVE_AFTER_DAYS later, deleted JOB_DELETE_AFTER_DAYS after that,
   // unless someone was hired from it: then the slim row and the hired applications stay (retainedAt).
   expiresAt            DateTime?     @db.Timestamptz(3)
+  // "Is this job still open?" (modules/jobs/jobConfirmation.js): when the recruiter last confirmed
+  // it from the email link, and when that email last asked. Candidates see the confirmation as
+  // part of "Verified active" (jobVerifiedAt).
+  lastConfirmedAt      DateTime?     @db.Timestamptz(3)
+  confirmRequestedAt   DateTime?     @db.Timestamptz(3)
   archivedAt           DateTime?     @db.Timestamptz(3)
   retainedAt           DateTime?     @db.Timestamptz(3)
 
@@ -196,6 +203,11 @@ model Application {
   studentId     String // Profile.id (not a User id)
   status        String   @default("APPLIED")
   roundStatuses Json     @default("[]") // ApplicationRoundStatus[]
+  // Why the company rejected the candidate (sheet case 13), required when rejecting: NO_SHOW,
+  // SKILLS, EXPERIENCE, SALARY, LOCATION, COMMUNICATION or OTHER (rejectNote then required).
+  // Only the company sees them; candidates' responses leave them out.
+  rejectReason  String?
+  rejectNote    String?
   answers       Json     @default("[]") // QuestionAnswer[]
   createdAt     DateTime @default(now()) @db.Timestamptz(3)
 
@@ -230,6 +242,95 @@ model ContactReveal {
 
   @@index([companyId])
   @@index([profileId])
+}
+
+// A recruiter invited a candidate who is one point short of one of a job's bars to retake that
+// skill's test (recruiter.controller.js inviteToRetest). One per job and candidate.
+model RetestInvite {
+  id          String   @id @default(dbgenerated("lpad(to_hex(floor(extract(epoch from clock_timestamp()))::bigint), 8, '0') || substr(md5(random()::text || clock_timestamp()::text), 1, 16)"))
+  jobId       String
+  profileId   String // the candidate's Profile.id
+  companyId   String
+  recruiterId String // User.id of the recruiter who sent it
+  skillName   String
+  score       Int // the candidate's score then
+  minRating   Int // the job's bar
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([jobId, profileId])
+  @@index([profileId])
+}
+
+// Packages students and recruiters can buy, edited by admins in admin_ws (sheet case 18). The
+// main backend's payments read price and grants from here; RECRUITER_FREE is not for sale and
+// holds what every recruiter gets without paying. Null allowances mean unlimited.
+model Package {
+  id               String   @id @default(dbgenerated("lpad(to_hex(floor(extract(epoch from clock_timestamp()))::bigint), 8, '0') || substr(md5(random()::text || clock_timestamp()::text), 1, 16)"))
+  code             String   @unique // STUDENT_LIFETIME, RECRUITER_5_PACK, RECRUITER_FREE
+  role             String // STUDENT | RECRUITER
+  label            String
+  amount           Int // paise; 0 for the free tier
+  currency         String   @default("INR")
+  purchasable      Boolean  @default(true)
+  active           Boolean  @default(true)
+  premium          Boolean  @default(false) // the buyer's account becomes PREMIUM (students)
+  jobCredits       Int? // job posts (and as many gig posts) a purchase adds
+  profileViews     Int? // full profiles of non-applicants a company may open (case 16)
+  profileDownloads Int? // candidates a company may export (case 16)
+  createdAt        DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt        DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+}
+
+// Discount codes created by admins in admin_ws (sheet case 5), entered at checkout.
+model Coupon {
+  id             String    @id @default(dbgenerated("lpad(to_hex(floor(extract(epoch from clock_timestamp()))::bigint), 8, '0') || substr(md5(random()::text || clock_timestamp()::text), 1, 16)"))
+  code           String    @unique // stored upper-case
+  description    String    @default("")
+  discountType   String // PERCENT | FLAT
+  discountValue  Int // 1-100 for PERCENT, paise for FLAT
+  role           String    @default("ALL") // STUDENT | RECRUITER | ALL
+  packageCode    String? // only this package; null = any
+  maxRedemptions Int? // across everyone; null = unlimited
+  validFrom      DateTime? @db.Timestamptz(3)
+  validUntil     DateTime? @db.Timestamptz(3)
+  active         Boolean   @default(true)
+  createdAt      DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
+}
+
+// A paid order that used a coupon. Once per coupon and account.
+model CouponRedemption {
+  id        String   @id @default(dbgenerated("lpad(to_hex(floor(extract(epoch from clock_timestamp()))::bigint), 8, '0') || substr(md5(random()::text || clock_timestamp()::text), 1, 16)"))
+  couponId  String
+  userId    String
+  orderId   String   @unique
+  amountOff Int // paise
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([couponId, userId])
+  @@index([couponId])
+}
+
+// A company opened the full profile of a candidate who hadn't applied to it (sheet case 16).
+// Counted once per company and candidate against the company's profileViews allowance.
+model ProfileView {
+  id        String   @id @default(dbgenerated("lpad(to_hex(floor(extract(epoch from clock_timestamp()))::bigint), 8, '0') || substr(md5(random()::text || clock_timestamp()::text), 1, 16)"))
+  companyId String
+  profileId String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([companyId, profileId])
+}
+
+// A company exported a candidate's profile (sheet case 16). Once per company and candidate,
+// against the company's profileDownloads allowance.
+model ProfileDownload {
+  id        String   @id @default(dbgenerated("lpad(to_hex(floor(extract(epoch from clock_timestamp()))::bigint), 8, '0') || substr(md5(random()::text || clock_timestamp()::text), 1, 16)"))
+  companyId String
+  profileId String
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([companyId, profileId])
 }
 
 model Gig {
@@ -559,8 +660,13 @@ model PaymentTransaction {
   signature String?
   amount    Int // in paise, 250000 = ₹2,500.00
   currency  String   @default("INR")
-  planType  String // "STUDENT_LIFETIME" | "RECRUITER_5_PACK"
+  planType  String // Package.code, e.g. "STUDENT_LIFETIME" | "RECRUITER_5_PACK"
   status    String // "CREATED" | "PAID" | "FAILED"
+  // What this purchase grants, copied from the Package when the order was made, so editing a
+  // package later doesn't change past purchases: { premium, jobCredits, profileViews, profileDownloads }.
+  grants    Json?
+  couponId  String? // Coupon.id when a coupon was applied
+  discount  Int? // paise taken off by the coupon (amount is after the discount)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
 

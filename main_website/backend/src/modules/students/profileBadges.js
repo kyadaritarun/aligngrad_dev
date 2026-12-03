@@ -1,8 +1,10 @@
 // Badges on a candidate's profile, shown to the candidate and to recruiters:
-//   completeProfile: the profile is 100% complete;
-//   verifiedSkills:  every skill that has an AlignGrad test was passed (verified at 7/10 = 70% or
-//                    more), and there is at least one. Skills with no test can't be verified, so
-//                    they don't count either way.
+//   completeProfile:  the profile is 100% complete;
+//   verifiedSkills:   every skill that has an AlignGrad test was passed (verified at 7/10 = 70% or
+//                     more), and there is at least one. Skills with no test can't be verified, so
+//                     they don't count either way;
+//   hiredOnAlignGrad: a company marked one of their applications hired (sheet case 20, the
+//                     recruiter-feedback tag), by the pipeline's own rule (getApplicationStage).
 // Worked out on the server from the full profile, so a recruiter sees the same badges even when
 // some personal fields are hidden from them.
 
@@ -41,12 +43,25 @@ function hasVerifiedSkills(profile, quizSkills = new Set()) {
   return tested.length > 0 && tested.every((skill) => Number(skill.verifiedRating) >= VERIFIED_MIN_RATING);
 }
 
-/** { completeProfile, verifiedSkills } for one profile; quizSkills = lower-cased skills with a test. */
-function profileBadges(profile, quizSkills) {
+/**
+ * { completeProfile, verifiedSkills, hiredOnAlignGrad } for one profile; quizSkills = lower-cased
+ * skills with a test; hired = whether hiredProfileIds found them.
+ */
+function profileBadges(profile, quizSkills, { hired = false } = {}) {
   return {
     completeProfile: profileCompletionPercent(profile) >= 100,
-    verifiedSkills: hasVerifiedSkills(profile, quizSkills)
+    verifiedSkills: hasVerifiedSkills(profile, quizSkills),
+    hiredOnAlignGrad: Boolean(hired)
   };
 }
 
-module.exports = { VERIFIED_MIN_RATING, profileCompletionPercent, hasVerifiedSkills, profileBadges };
+/** The profile ids among `profileIds` with at least one application a company marked hired. */
+async function hiredProfileIds(prisma, profileIds) {
+  const ids = [...new Set((profileIds || []).filter(Boolean))];
+  if (ids.length === 0) return new Set();
+  const { getApplicationStage } = require('../recruiters/hiringProgress.service');
+  const applications = await prisma.application.findMany({ where: { studentId: { in: ids } } });
+  return new Set(applications.filter((app) => getApplicationStage(app) === 'HIRED').map((app) => app.studentId));
+}
+
+module.exports = { VERIFIED_MIN_RATING, profileCompletionPercent, hasVerifiedSkills, profileBadges, hiredProfileIds };

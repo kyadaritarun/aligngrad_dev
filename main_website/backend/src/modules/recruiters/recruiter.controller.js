@@ -4,7 +4,12 @@ const { deleteS3ObjectFromUrl } = require('../../services/fileCleanup.service');
 const { buildRecruiterDemandProfile } = require('../skills/skillMatching.service');
 const { searchCandidates: searchCandidateCards, candidateFacets } = require('./candidateSearch.service');
 const { maskCandidateContact, redactCandidateContact } = require('./candidateContact');
-const { profileBadges } = require('../students/profileBadges');
+const { profileBadges, hiredProfileIds } = require('../students/profileBadges');
+const retestInvite = require('./retestInvite');
+const env = require('../../config/env');
+const { useProfileView, useProfileDownloads } = require('./profileAllowance');
+const { candidatesCsv } = require('./candidateExport');
+const { compareSkills, comparisonBars } = require('./candidateSearch.service');
 const { toCandidateQuestions } = require('../jobs/screeningQuestions');
 const { rankProjectsByRequirements } = require('../skills/projectRelevance.service');
 const {
@@ -21,12 +26,11 @@ const {
 const { getPublicUrl } = require('../../infrastructure/storage/s3');
 const { randomUUID } = require('crypto');
 const { normalizeQuestions } = require('../jobs/screeningQuestions');
-const { PLANS, formatInr } = require('../payments/plans');
+const { offerForRole, formatInr } = require('../payments/plans');
 const { summarizePool } = require('../jobs/eligiblePool');
 const { cached, invalidate } = require('../../shared/cache/ttlCache');
 const { getQuizSkills } = require('../skills/quizSkills');
 
-const RECRUITER_PACK = PLANS.RECRUITER_5_PACK;
 
 // Job/internship posts made so far (gigs excluded). Stored on the company and only ever counted
 // up (see postJob), so closing, slimming or deleting a job never gives a credit back.
@@ -388,8 +392,9 @@ exports.postJob = async (req, res) => {
     // Job quota (1 free job, +5 for each purchased pack). Each job/internship uses one credit for
     // good; gigs posted here use none but still need a credit left, as before.
     const quota = company.jobPostingQuota ?? 1;
+    const pack = await offerForRole('RECRUITER'); // the package for sale now (admin-edited, sheet case 18)
     const limitReached = (used) => res.status(403).json({
-      error: `Job posting limit reached (${used}/${quota} jobs posted). Please buy ${RECRUITER_PACK.jobCredits} more job credits for ${formatInr(RECRUITER_PACK.amount)} to continue posting.`,
+      error: `Job posting limit reached (${used}/${quota} jobs posted).${pack?.jobCredits ? ` Please buy ${pack.jobCredits} more job credits for ${formatInr(pack.amount)} to continue posting.` : ' Please buy more job credits to continue posting.'}`,
       code: 'UPGRADE_REQUIRED',
       quota,
       currentJobsCount: used
@@ -519,6 +524,26 @@ exports.getCompanyJobs = async (req, res) => {
       };
     }));
 
+    // "Hired on AlignGrad" for each applicant, in one query for the whole list.
+    const hired = await hiredProfileIds(prisma, jobsWithApps.flatMap((job) => job.applications.map((app) => app.student?.id)));
+    for (const job of jobsWithApps) {
+      for (const app of job.applications) {
+        if (app.student?.badges) app.student.badges.hiredOnAlignGrad = hired.has(app.student.id);
+      }
+    }
+
+    // When each applicant last used AlignGrad, in one query for the whole list.
+    const applicantUserIds = [...new Set(jobsWithApps.flatMap((job) => job.applications.map((app) => app.student?.userId)).filter(Boolean))];
+    if (applicantUserIds.length > 0) {
+      const accounts = await prisma.user.findMany({ where: { id: { in: applicantUserIds } }, select: { id: true, lastActiveAt: true } });
+      const lastActive = new Map(accounts.map((account) => [account.id, account.lastActiveAt || null]));
+      for (const job of jobsWithApps) {
+        for (const app of job.applications) {
+          if (app.student) app.student.lastActiveAt = lastActive.get(app.student.userId) || null;
+        }
+      }
+    }
+
     jobsWithApps.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
 
     res.json(jobsWithApps);
@@ -558,6 +583,12 @@ exports.searchCandidates = async (req, res) => {
       excludeProfileIds: applicantIds ? [...applicantIds] : null,
       countTotal: body.countTotal
     });
+    // Who on this page was already invited to retest for the compared job (sheet case 8).
+    if (job && result.items.length > 0) {
+      const invites = await prisma.retestInvite.findMany({ where: { jobId: job.id, profileId: { in: result.items.map((item) => item.id) } } });
+      const invitedAt = new Map(invites.map((invite) => [invite.profileId, invite.createdAt]));
+      result.items = result.items.map((item) => ({ ...item, retestInvitedAt: invitedAt.get(item.id) || null }));
+    }
     res.json({
       ...result,
       page: body.page,
@@ -584,6 +615,16 @@ exports.getCandidateFacets = async (req, res) => {
 
 // One candidate's full profile (by profile id or user id). Contact details only when the
 // candidate applied to one of this company's jobs (ISSUES A3).
+// Candidates who pitched for one of this recruiter's gigs: free to open, like job applicants.
+async function pitchedForMyGig(userId, profile) {
+  const gigs = await prisma.gig.findMany({ where: { ownerId: userId } });
+  if (gigs.length === 0) return false;
+  const pitches = await prisma.gigApplicant.findMany({
+    where: { gigId: { in: gigs.map((gig) => gig.id) }, candidateId: { in: [profile.userId, profile.id].filter(Boolean) } }
+  });
+  return pitches.length > 0;
+}
+
 exports.getCandidateDetail = async (req, res) => {
   try {
     const { candidateId } = req.params;
@@ -593,7 +634,22 @@ exports.getCandidateDetail = async (req, res) => {
       applicantProfileIdsFor(company?.id)
     ]);
     if (!profile) return res.status(404).json({ error: 'Candidate not found' });
-    res.json({ ...redactCandidateContact(profile, applicantIds), badges: profileBadges(profile, await getQuizSkills()) });
+    // Opening someone who didn't apply uses one of the company's profile views (sheet case 16).
+    if (company && !applicantIds.has(profile.id) && !(await pitchedForMyGig(req.user.id, profile))) {
+      const view = await useProfileView(prisma, company, profile.id);
+      if (!view.ok) {
+        return res.status(403).json({
+          error: `You’ve opened ${view.used} of the ${view.limit} candidate profiles your plan includes. Buy a package to open more.`,
+          code: 'PROFILE_VIEW_LIMIT'
+        });
+      }
+    }
+    const account = await prisma.user.findUnique({ where: { id: profile.userId }, select: { lastActiveAt: true } });
+    res.json({
+      ...redactCandidateContact(profile, applicantIds),
+      badges: profileBadges(profile, await getQuizSkills(), { hired: (await hiredProfileIds(prisma, [profile.id])).has(profile.id) }),
+      lastActiveAt: account?.lastActiveAt || null // when the candidate last used AlignGrad
+    });
   } catch (err) {
     console.error('[candidates] detail failed:', err);
     res.status(500).json({ error: 'Server error loading the candidate' });
@@ -637,6 +693,91 @@ exports.revealCandidateContact = async (req, res) => {
   } catch (err) {
     console.error('[candidates] contact reveal failed:', err);
     res.status(500).json({ error: 'Server error showing the contact details' });
+  }
+};
+
+// "Download in Excel" (sheet case 16): up to EXPORT_MAX candidates matching the Candidates page's
+// filters, as a CSV without contact details. Each candidate exported for the first time uses one of
+// the company's profile downloads.
+const EXPORT_MAX = 500;
+exports.exportCandidates = async (req, res) => {
+  try {
+    const body = req.body;
+    const company = await prisma.company.findUnique({ where: { userId: req.user.id } });
+    if (!company) return res.status(404).json({ error: 'Company profile not found' });
+    const [jobs, applicantIds, quizSkills] = await Promise.all([
+      prisma.job.findMany({ where: { companyId: company.id } }),
+      body.excludeApplicants ? applicantProfileIdsFor(company.id) : null,
+      getQuizSkills()
+    ]);
+    const job = body.compareJobId ? jobs.find((item) => item.id === body.compareJobId) || null : null;
+    if (body.compareJobId && !job) return res.status(404).json({ error: 'That job isn’t one of yours.' });
+    const demand = buildRecruiterDemandProfile(jobs.filter((item) => item.opportunityType !== 'GIG' && isJobOpen(item)));
+    const result = await searchCandidateCards({
+      filters: body, page: 1, pageSize: EXPORT_MAX, demand, job, quizSkills,
+      ids: body.ids || null, excludeProfileIds: applicantIds ? [...applicantIds] : null, countTotal: false
+    });
+    const ids = result.items.map((item) => item.id);
+    if (ids.length === 0) return res.status(400).json({ error: 'No candidates match these filters, so there’s nothing to download.' });
+
+    const allowed = await useProfileDownloads(prisma, company, ids);
+    if (!allowed.ok) {
+      return res.status(403).json({
+        error: `This download has ${allowed.newCount} candidates you haven’t downloaded before, and your plan has ${allowed.remaining} downloads left. Narrow the filters or buy a package.`,
+        code: 'PROFILE_DOWNLOAD_LIMIT'
+      });
+    }
+    const profiles = await prisma.profile.findMany({ where: { id: { in: ids } } });
+    const byId = new Map(profiles.map((profile) => [profile.id, profile]));
+    const base = env.CANDIDATE_PORTAL_URL || env.CLIENT_URL || '';
+    const csv = candidatesCsv(ids.map((id) => byId.get(id)).filter(Boolean), { publicBase: base.replace(/\/+$/, '') });
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="aligngrad-candidates-${new Date().toISOString().slice(0, 10)}.csv"`);
+    res.send(csv);
+  } catch (err) {
+    console.error('[candidates] export failed:', err);
+    res.status(500).json({ error: 'Server error preparing the download' });
+  }
+};
+
+// "Invite to retest" (sheet case 8): emails a candidate who is one point short of one of the job's
+// bars (and meets the rest) to retake that skill's test. The recruiter never sees their address.
+// Once per job and candidate.
+exports.inviteToRetest = async (req, res) => {
+  try {
+    const { candidateId } = req.params;
+    const company = await prisma.company.findUnique({ where: { userId: req.user.id } });
+    if (!company) return res.status(404).json({ error: 'Company profile not found' });
+    const job = await prisma.job.findUnique({ where: { id: req.body.jobId } });
+    if (!job || job.companyId !== company.id) return res.status(404).json({ error: 'That job isn’t one of yours.' });
+    if (!isJobOpen(job)) return res.status(409).json({ error: 'This job isn’t open, so there’s nothing to retest for.' });
+    const profile = await prisma.profile.findFirst({ where: { OR: [{ id: candidateId }, { userId: candidateId }] } });
+    if (!profile) return res.status(404).json({ error: 'Candidate not found' });
+
+    const { bars } = compareSkills(profile.skills, comparisonBars(job, await getQuizSkills()));
+    const bar = retestInvite.oneShortBar(bars);
+    if (!bar) return res.status(409).json({ error: 'This candidate isn’t one point short of a bar for this job.' });
+    const earlier = await prisma.retestInvite.findFirst({ where: { jobId: job.id, profileId: profile.id } });
+    if (earlier) return res.status(409).json({ error: 'You already invited this candidate to retest for this job.', invitedAt: earlier.createdAt });
+
+    const account = await prisma.user.findUnique({ where: { id: profile.userId }, select: { email: true } });
+    const to = String(profile.email || account?.email || '').trim();
+    if (!to) return res.status(409).json({ error: 'This candidate has no email address to invite.' });
+    const mail = retestInvite.retestInviteEmail({
+      name: profile.name,
+      companyName: company.name,
+      jobTitle: job.title || 'one of its jobs',
+      bar,
+      url: retestInvite.testsPageUrl()
+    });
+    await retestInvite.send({ to, ...mail });
+    const invite = await prisma.retestInvite.create({
+      data: { jobId: job.id, profileId: profile.id, companyId: company.id, recruiterId: req.user.id, skillName: bar.skillName, score: bar.score, minRating: bar.minRating }
+    });
+    res.json({ invitedAt: invite.createdAt, skillName: bar.skillName, score: bar.score, minRating: bar.minRating });
+  } catch (err) {
+    console.error('[candidates] retest invite failed:', err);
+    res.status(500).json({ error: 'Server error sending the invitation' });
   }
 };
 
@@ -787,7 +928,7 @@ exports.deleteJob = async (req, res) => {
 
 exports.updateApplicationRounds = async (req, res) => {
   const { applicationId } = req.params;
-  const { roundStatuses, status: explicitStatus } = req.body;
+  const { roundStatuses, status: explicitStatus, rejectReason, rejectNote } = req.body;
 
   try {
     const application = await prisma.application.findUnique({
@@ -826,7 +967,10 @@ exports.updateApplicationRounds = async (req, res) => {
       where: { id: applicationId },
       data: {
         status: calculatedStatus,
-        roundStatuses: roundStatuses && roundStatuses.length > 0 ? roundStatuses : undefined
+        roundStatuses: roundStatuses && roundStatuses.length > 0 ? roundStatuses : undefined,
+        // Kept only while the application is rejected (sheet case 13).
+        rejectReason: calculatedStatus === 'REJECTED' ? rejectReason || null : null,
+        rejectNote: calculatedStatus === 'REJECTED' ? rejectNote || null : null
       }
     });
 

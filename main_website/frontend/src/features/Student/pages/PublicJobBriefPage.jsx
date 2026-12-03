@@ -60,7 +60,7 @@ function JobView({ job }) {
             <span className={`text-[15px] ${BODY}`}>
               {company && <span className="font-semibold">{company}</span>}
               {job.company?.verified && (
-                <span className="ml-1.5 inline-flex items-center gap-0.5 align-middle font-semibold text-[#0167F6]">
+                <span title="Verified company: AlignGrad checked this company’s registration documents." className="ml-1.5 inline-flex items-center gap-0.5 align-middle font-semibold text-[#0167F6]">
                   <BadgeCheck aria-hidden="true" className="size-4" /> Verified
                 </span>
               )}

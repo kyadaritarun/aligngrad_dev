@@ -3,6 +3,7 @@ import { Loader2, Video, X } from 'lucide-react';
 import ResumePdfTemplate from '../../../components/ResumePdfTemplate';
 import { openPendingResumeTab, openResumePdfInNewTab } from '../../../services/resumePdf';
 import { recordViewedCandidate } from '../../../utils/recentCandidateViews';
+import { apiFetch, userMessage } from '../../../services/apiClient';
 import { ACCOUNT_PAGE, CARD, MUTED, PAGE_TITLE, SECONDARY_BUTTON } from '../components/accountStyles';
 import { candidateId, comparableJobs, externalResumeUrl } from './candidateData';
 import useCandidateFilters from './useCandidateFilters';
@@ -68,6 +69,35 @@ export default function CandidatesPage({ jobs, token, setAlertConfig }) {
   const filter = useCandidateFilters({ compareJobId: job ? job.id : '' });
   const request = useMemo(() => ({ ...filter.request, pageSize: PAGE_SIZE }), [filter.request]);
   const search = useCandidateSearch(token, request);
+
+  // "Download for Excel" (sheet case 16): the server builds a CSV of up to 500 candidates matching
+  // these filters, without contact details, and counts new ones against the plan's downloads.
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState('');
+  const download = async () => {
+    setDownloading(true);
+    setDownloadError('');
+    try {
+      const res = await apiFetch('/recruiter/candidates/export', { token, method: 'POST', json: { ...request, page: 1 } });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        setDownloadError(body.error || 'The download couldn’t be prepared. Try again.');
+      } else {
+        const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || 'aligngrad-candidates.csv';
+        const url = URL.createObjectURL(await res.blob());
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = name;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+      }
+    } catch (err) {
+      setDownloadError(userMessage(err, 'The download couldn’t be prepared. Try again.'));
+    }
+    setDownloading(false);
+  };
   const facets = useCandidateFacets(token);
   const profiles = useCandidateProfiles(token);
 
@@ -170,7 +200,9 @@ export default function CandidatesPage({ jobs, token, setAlertConfig }) {
                   {job
                     ? filter.filters.onlyMeets
                       ? `meet all bars for ${job.title}`
-                      : `compared with ${job.title} · ${(search.meetsCount ?? 0).toLocaleString('en-IN')} meet all bars`
+                      : filter.filters.oneShort
+                        ? `one point short of a bar for ${job.title}`
+                        : `compared with ${job.title} · ${(search.meetsCount ?? 0).toLocaleString('en-IN')} meet all bars`
                     : isRecommendedOrder
                       ? 'in recommended order for your active jobs'
                       : ''}
@@ -182,10 +214,25 @@ export default function CandidatesPage({ jobs, token, setAlertConfig }) {
                     <input
                       type="checkbox"
                       checked={filter.filters.onlyMeets}
-                      onChange={(event) => filter.set('onlyMeets')(event.target.checked)}
+                      onChange={(event) => {
+                        filter.set('onlyMeets')(event.target.checked);
+                        if (event.target.checked) filter.set('oneShort')(false);
+                      }}
                       className="size-[18px] accent-[#0F7A55]"
                     />
                     Only people who meet all bars
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center gap-2 font-medium" title="Meet every bar except one, missed by one point. You can invite them to retake that test.">
+                    <input
+                      type="checkbox"
+                      checked={filter.filters.oneShort}
+                      onChange={(event) => {
+                        filter.set('oneShort')(event.target.checked);
+                        if (event.target.checked) filter.set('onlyMeets')(false);
+                      }}
+                      className="size-[18px] accent-[#0F7A55]"
+                    />
+                    Only people one point short
                   </label>
                 <span className={`flex flex-wrap gap-x-3.5 gap-y-1.5 text-[13px] ${MUTED}`}>
                   {[
@@ -201,6 +248,14 @@ export default function CandidatesPage({ jobs, token, setAlertConfig }) {
                 </span>
                 </div>
               )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <button type="button" onClick={download} disabled={downloading || !search.total} className={`${SECONDARY_BUTTON} h-9 px-3 text-[14px]`}>
+                {downloading ? 'Preparing…' : 'Download for Excel'}
+              </button>
+              <span className={`text-[13px] ${MUTED}`}>Up to 500 candidates matching these filters, without contact details.</span>
+              {downloadError && <span role="alert" className="text-[13px] font-medium text-[#B42318]">{downloadError}</span>}
             </div>
 
 

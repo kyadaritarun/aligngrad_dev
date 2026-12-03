@@ -99,6 +99,10 @@ const deleteJobSchema = {
   })
 };
 
+// Reasons a company can give for rejecting a candidate (frontend ManageApplicationModal REJECT_REASONS).
+const REJECT_REASONS = ['NO_SHOW', 'SKILLS', 'EXPERIENCE', 'SALARY', 'LOCATION', 'COMMUNICATION', 'OTHER'];
+const rejects = (body) => body.status === 'REJECTED' || (body.roundStatuses || []).some((round) => round.status === 'REJECTED');
+
 const updateApplicationRoundsSchema = {
   params: z.object({
     applicationId: idSchema
@@ -112,8 +116,15 @@ const updateApplicationRoundsSchema = {
       name: z.string().min(1, 'Round name is required'),
       status: z.enum(['PENDING', 'IN_PROGRESS', 'SCHEDULED', 'CLEARED', 'QUALIFIED', 'REJECTED']),
       feedback: z.string().max(2000, 'Feedback can be at most 2000 characters').optional().nullable()
-    })).max(20).optional().default([])
-  }).refine((body) => body.status || body.roundStatuses.length > 0, { error: 'Choose a status or update at least one round' })
+    })).max(20).optional().default([]),
+    // Why the candidate is rejected (sheet case 13): required when the status or a round is
+    // REJECTED; OTHER needs a note. Only the company sees them.
+    rejectReason: z.enum(REJECT_REASONS).optional().nullable(),
+    rejectNote: z.string().trim().max(500, 'The note can be at most 500 characters').optional().nullable()
+  })
+    .refine((body) => body.status || body.roundStatuses.length > 0, { error: 'Choose a status or update at least one round' })
+    .refine((body) => !rejects(body) || body.rejectReason, { error: 'Choose why you’re rejecting this candidate', path: ['rejectReason'] })
+    .refine((body) => !rejects(body) || body.rejectReason !== 'OTHER' || body.rejectNote, { error: 'Write a short note when the reason is “Other”', path: ['rejectNote'] })
 };
 
 // Draft skill bars from the post-a-job form (same shape as postJobSchema.requirements).
@@ -150,6 +161,8 @@ const candidateSearchSchema = {
     match: z.enum(['', '70', '50', 'any']).optional().default(''),
     sort: z.enum(['recommended', 'verified_desc', 'skills_count', 'name_asc', 'newest']).optional().default('recommended'),
     onlyMeets: z.boolean().optional().default(false),
+    // With compareJobId: only people who miss exactly one bar, by one point (sheet case 8).
+    oneShort: z.boolean().optional().default(false),
     // One of the recruiter's own jobs to compare candidates with ('' = none).
     compareJobId: z.union([idSchema, z.literal('')]).optional().default(''),
     // Just these candidates (profile or user ids), e.g. the dashboard's recently viewed.
@@ -168,6 +181,12 @@ const candidateIdSchema = {
   params: z.object({ candidateId: z.string().trim().min(1).max(64) })
 };
 
+// POST /recruiter/candidates/:candidateId/retest-invite: the job they're one point short for.
+const retestInviteSchema = {
+  params: candidateIdSchema.params,
+  body: z.object({ jobId: z.string().trim().min(1).max(64) }).strict()
+};
+
 // POST /recruiter/candidates/:candidateId/contact: optionally the job being viewed.
 const revealContactSchema = {
   params: candidateIdSchema.params,
@@ -178,6 +197,7 @@ module.exports = {
   candidateSearchSchema,
   candidateIdSchema,
   revealContactSchema,
+  retestInviteSchema,
   verifyCompanySchema,
   postJobSchema,
   eligibleCountSchema,

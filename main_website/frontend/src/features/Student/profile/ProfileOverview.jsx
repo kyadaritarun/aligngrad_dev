@@ -6,6 +6,7 @@ import { BODY, CARD, GRADIENT, GRADIENT_X, HEADING_FONT, INK, MUTED, PAGE, PRIMA
 import SectionBar from './SectionBar';
 import { Spinner } from './ui';
 import ProfileBadges from '../../../components/ProfileBadges';
+import ShareProfileCard from './ShareProfileCard';
 
 // What each missing item from getProfileCompletionDetails asks the candidate to do.
 const TODO = {
@@ -148,7 +149,7 @@ const ORDER = ['about', 'skills', 'projects', 'education', 'experience', 'certif
  * Read-only; edits open the About-you page or a dialog. `scrollTarget`
  * ({ id }) scrolls to a section when it changes (e.g. back from the edit page).
  */
-export default function ProfileOverview({ data, sectionItems, scrollTarget, completion, generalDone, videoDone, unlocked, isPremium, techSkills, generatingPdf, onAction, onEditItem, onPlayVideo, onDownloadResume }) {
+export default function ProfileOverview({ data, sectionItems, scrollTarget, completion, generalDone, videoDone, unlocked, isPremium, techSkills, generatingPdf, onAction, onEditItem, onPlayVideo, onDownloadResume, onSaveProfile, onNotify }) {
   const [showAllTodo, setShowAllTodo] = useState(false);
   const [active, setActive] = useState('about');
   const barRef = useRef(null);
@@ -650,6 +651,7 @@ export default function ProfileOverview({ data, sectionItems, scrollTarget, comp
                 {isPremium ? 'Details' : 'Upgrade'}
               </button>
             </section>
+            {onSaveProfile && <ShareProfileCard data={data} onSaveProfile={onSaveProfile} onNotify={onNotify} />}
           </aside>
         </div>
       </div>

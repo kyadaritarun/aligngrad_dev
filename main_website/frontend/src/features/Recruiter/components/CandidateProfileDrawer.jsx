@@ -7,7 +7,7 @@ import { PRIMARY_BUTTON, SECONDARY_BUTTON, avatarTint } from './accountStyles';
 import { recordViewedCandidate } from '../../../utils/recentCandidateViews';
 import { rankProjectsForJob } from '../../../utils/projectRelevance';
 import { apiFetch } from '../../../services/apiClient';
-import { formatLongDate } from '../../../utils/format';
+import { formatLongDate, lastActiveText } from '../../../utils/format';
 import { ContactToggle } from './ContactReveal';
 import { useContactReveal } from './useContactReveal';
 import ProfileBadges from '../../../components/ProfileBadges';
@@ -133,6 +133,7 @@ export default function CandidateProfileDrawer({ candidate, onClose, job, token 
               <span className="rounded-[6px] bg-[#E3F1EE] px-2 py-0.5 text-[11px] font-semibold text-[#0F7A55]">Candidate Dossier</span>
             </div>
             {candidate.username && <p className="m-0 mt-0.5 text-[13px] font-semibold text-[#0F7A55]">@{candidate.username}</p>}
+            {candidate.lastActiveAt && <p className="m-0 mt-0.5 text-[12.5px] text-slate-500">{lastActiveText(candidate.lastActiveAt)}</p>}
             <ProfileBadges badges={candidate.badges} className="mt-1.5" />
           </div>
         </div>

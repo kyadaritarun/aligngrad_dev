@@ -25,3 +25,17 @@ export function formatLongDate(value) {
   const date = toDate(value);
   return date ? date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 }
+
+/**
+ * When someone last used AlignGrad (User.lastActiveAt): "Active today", "Active yesterday",
+ * "Active 3 days ago", or "Active on 2 Oct" after a month. '' when never seen.
+ */
+export function lastActiveText(value, now = new Date()) {
+  const date = toDate(value);
+  if (!date) return '';
+  const days = Math.max(0, Math.floor((now - date) / 86400000));
+  if (days === 0) return 'Active today';
+  if (days === 1) return 'Active yesterday';
+  if (days < 30) return `Active ${days} days ago`;
+  return `Active on ${formatShortDate(date)}`;
+}

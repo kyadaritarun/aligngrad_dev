@@ -2,7 +2,7 @@
 // reload, Back/Forward and a shared or bookmarked link all open the same page.
 //
 // The dashboard is the site root. A path must not clash with the routes App.jsx shows itself:
-// /candidate/…, /recruiter/…, /privacy, /terms, /reset-password, /job_brief and the landing
+// /candidate/…, /recruiter/…, /privacy, /terms, /reset-password, /job_brief, /confirm-job, /u/<username> and the landing
 // paths (/for-candidates, /for-recruiters).
 const TAB_PATHS = {
   STUDENT: {

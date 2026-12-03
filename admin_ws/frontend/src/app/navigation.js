@@ -1,4 +1,4 @@
-import { BookOpen, Briefcase, Building2, ChartColumn, HardDrive, LayoutDashboard, LifeBuoy, Users } from 'lucide-react';
+import { BookOpen, Briefcase, Building2, ChartColumn, HardDrive, IndianRupee, LayoutDashboard, LifeBuoy, Users } from 'lucide-react';
 
 // Only screens the admin backend can serve. `id` is the key in app/AdminShell.jsx.
 export const NAV_GROUPS = [
@@ -9,7 +9,8 @@ export const NAV_GROUPS = [
       { id: 'companies', label: 'Companies (HR)', icon: Building2 },
       { id: 'candidates', label: 'Candidates', icon: Users },
       { id: 'jobs', label: 'Job postings', icon: Briefcase },
-      { id: 'support', label: 'Support tickets', icon: LifeBuoy }
+      { id: 'support', label: 'Support tickets', icon: LifeBuoy },
+      { id: 'pricing', label: 'Pricing & coupons', icon: IndianRupee }
     ]
   },
   { label: 'Learning', items: [{ id: 'courses', label: 'Course management', icon: BookOpen }] },

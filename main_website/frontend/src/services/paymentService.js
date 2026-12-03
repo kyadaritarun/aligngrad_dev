@@ -3,13 +3,14 @@ import { apiFetch } from './apiClient';
 /**
  * Creates a Razorpay Order from backend
  * @param {string} token - JWT token
- * @param {'STUDENT_LIFETIME' | 'RECRUITER_5_PACK'} planType
+ * @param {string} planType - a package code from the offer (admins edit packages)
+ * @param {string} [couponCode] - checked again by the server
  */
-export async function createPaymentOrder(token, planType) {
+export async function createPaymentOrder(token, planType, couponCode) {
   const res = await apiFetch('/payments/create-order', {
     token,
     method: 'POST',
-    json: { planType }
+    json: couponCode ? { planType, couponCode } : { planType }
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -122,4 +123,15 @@ export function openRazorpayCheckout({
     }
   });
   rzp.open();
+}
+
+/**
+ * What a coupon takes off a package before paying (sheet case 5):
+ * { code, amount, amountOff, finalAmount } or an Error with the server's reason.
+ */
+export async function checkCoupon(token, planType, code) {
+  const res = await apiFetch('/payments/coupon', { token, method: 'POST', json: { planType, code } });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || 'This coupon couldn’t be checked. Try again.');
+  return body;
 }

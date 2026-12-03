@@ -111,6 +111,13 @@ export const adminApi = {
   updateSupportTicketStatus: (ticketId, status, seenLastMessageAt) =>
     patchJson(`/support/tickets/${ticketId}/status`, { status, seenLastMessageAt }),
 
+  // Packages (sheet case 18) and coupons (case 5). Money in paise; null allowances are unlimited.
+  getPackages: () => getJson('/pricing/packages'),
+  updatePackage: (code, changes) => patchJson(`/pricing/packages/${encodeURIComponent(code)}`, changes),
+  getCoupons: () => getJson('/pricing/coupons'),
+  createCoupon: (coupon) => postJson('/pricing/coupons', coupon),
+  updateCoupon: (couponId, changes) => patchJson(`/pricing/coupons/${couponId}`, changes),
+
   // Course & Lecture Video Management
   getCourses: () => getJson('/courses'),
   getCourse: (id) => getJson(`/courses/${id}`),

@@ -29,6 +29,29 @@ function CreditMeter({ used, total }) {
   );
 }
 
+/**
+ * Profile views and downloads (sheet case 16): full profiles of candidates who didn't apply, and
+ * candidates downloaded for Excel. The free plan plus every pack bought; set by AlignGrad admins.
+ */
+function AllowanceCard({ allowance }) {
+  const line = (label, { used, limit }) => (
+    <div className="flex items-baseline justify-between gap-3">
+      <span className="font-medium">{label}</span>
+      <span className="tabular-nums">
+        <strong>{used}</strong> <span className={MUTED}>{limit === null ? 'used · unlimited' : `of ${limit} used`}</span>
+      </span>
+    </div>
+  );
+  return (
+    <section className={`${CARD} flex flex-col gap-3 p-6`}>
+      <span className="font-semibold">Profile views and downloads</span>
+      {line('Profiles opened', allowance.profileViews)}
+      {line('Profiles downloaded', allowance.profileDownloads)}
+      <span className={`text-[13px] ${MUTED}`}>Profiles of your own applicants don’t count. Opening or downloading the same candidate again is free.</span>
+    </section>
+  );
+}
+
 function CreditsCard({ quota, jobs }) {
   const listed = jobs.slice(0, MAX_LISTED_JOBS);
   const hidden = jobs.length - listed.length;
@@ -176,6 +199,7 @@ export default function BillingPage({ token, user, jobs, setAlertConfig, onRefre
             <div className="grid grid-cols-[repeat(auto-fit,minmax(min(320px,100%),1fr))] gap-5">
               <CreditsCard quota={status.quotaInfo} jobs={quotaJobs} />
               <BuyCard offer={offer} onBuy={() => setPaymentOpen(true)} />
+              {status.profileAllowance && <AllowanceCard allowance={status.profileAllowance} />}
             </div>
             <PaymentsCard payments={payments} />
           </>

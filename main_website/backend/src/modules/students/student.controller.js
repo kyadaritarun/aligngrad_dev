@@ -10,7 +10,7 @@ const {
 const { isJobOpen, jobVerifiedAt } = require('../jobs/jobLifecycle.service');
 const { cached } = require('../../shared/cache/ttlCache');
 const { getQuizSkills } = require('../skills/quizSkills');
-const { profileBadges } = require('./profileBadges');
+const { profileBadges, hiredProfileIds } = require('./profileBadges');
 const { UploadProblem, startVideoUpload } = require('../uploads/directUpload');
 const env = require('../../config/env');
 const { evaluateAnswers, toCandidateQuestions } = require('../jobs/screeningQuestions');
@@ -82,7 +82,7 @@ exports.getProfile = async (req, res) => {
     });
     res.json({
       ...withSkillLock(profile),
-      badges: profileBadges(profile, await getQuizSkills()),
+      badges: profileBadges(profile, await getQuizSkills(), { hired: (await hiredProfileIds(prisma, [profile.id])).has(profile.id) }),
       plan: user?.plan || 'FREE'
     });
   } catch (err) {
@@ -178,7 +178,8 @@ exports.updateProfile = async (req, res) => {
     preferredWorkModes,
     preferredWorkTypes,
     preferredLocations,
-    openToAnyLocation
+    openToAnyLocation,
+    publicProfile
   } = req.body;
   try {
     const existingProfile = await prisma.profile.findUnique({
@@ -274,7 +275,8 @@ exports.updateProfile = async (req, res) => {
           preferredWorkModes: preferredWorkModes !== undefined ? preferredWorkModes : undefined,
           preferredWorkTypes: preferredWorkTypes !== undefined ? preferredWorkTypes : undefined,
           preferredLocations: preferredLocations !== undefined ? preferredLocations : undefined,
-          openToAnyLocation: openToAnyLocation !== undefined ? openToAnyLocation : undefined
+          openToAnyLocation: openToAnyLocation !== undefined ? openToAnyLocation : undefined,
+          publicProfile: typeof publicProfile === 'boolean' ? publicProfile : undefined
         }
       });
     } else {
@@ -303,7 +305,8 @@ exports.updateProfile = async (req, res) => {
         }
       });
     }
-    res.json({ ...withSkillLock(profile), badges: profileBadges(profile, skills ? skillsWithMCQs : await getQuizSkills()) });
+    const hired = (await hiredProfileIds(prisma, [profile.id])).has(profile.id);
+    res.json({ ...withSkillLock(profile), badges: profileBadges(profile, skills ? skillsWithMCQs : await getQuizSkills(), { hired }) });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Server error updating profile' });
@@ -934,8 +937,10 @@ exports.getStudentApplications = async (req, res) => {
       const company = await prisma.company.findUnique({
         where: { id: job.companyId }
       });
+      // The company's rejection reason and note stay with the company (sheet case 13).
+      const { rejectReason, rejectNote, ...ownApp } = app;
       return {
-        ...app,
+        ...ownApp,
         answers: candidateAnswers(app.answers),
         job: {
           ...job,
@@ -951,6 +956,38 @@ exports.getStudentApplications = async (req, res) => {
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Server error fetching student applications' });
+  }
+};
+
+// The shareable verified profile at /u/<username> (sheet case 9), only when the student turned it
+// on. Public, so it carries only what a student would put on a CV header: name, photo, latest
+// education, bio, badges and the skills they passed a test in. No contact or personal details.
+exports.getPublicProfile = async (req, res) => {
+  try {
+    const username = String(req.params.username || '').trim();
+    if (!/^[a-zA-Z0-9_]{3,15}$/.test(username)) return res.status(404).json({ error: 'This profile isn’t available.' });
+    const profile = await prisma.profile.findFirst({ where: { username: { equals: username, mode: 'insensitive' } } });
+    if (!profile || !profile.publicProfile) return res.status(404).json({ error: 'This profile isn’t available.' });
+    const [quizSkills, hired] = await Promise.all([getQuizSkills(), hiredProfileIds(prisma, [profile.id])]);
+    const education = (Array.isArray(profile.education) ? profile.education : [])
+      .filter((edu) => edu && (edu.degree || edu.institute))
+      .sort((a, b) => String(b.endDate || '').localeCompare(String(a.endDate || '')))[0] || null;
+    const verifiedSkills = (Array.isArray(profile.skills) ? profile.skills : [])
+      .filter((skill) => skill && skill.name && Number(skill.verifiedRating) > 0)
+      .map((skill) => ({ name: skill.name, score: Number(skill.verifiedRating) }))
+      .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+    res.json({
+      name: profile.name || '',
+      username: profile.username,
+      profilePic: profile.profilePic || null,
+      bio: profile.bio || '',
+      education: education ? { degree: education.degree || '', institute: education.institute || '', endDate: education.endDate || '' } : null,
+      badges: profileBadges(profile, quizSkills, { hired: hired.has(profile.id) }),
+      verifiedSkills
+    });
+  } catch (err) {
+    console.error('Error fetching public profile:', err);
+    res.status(500).json({ error: 'Server error loading the profile' });
   }
 };
 

@@ -71,6 +71,11 @@ const env = {
   JOB_DELETE_AFTER_DAYS: parseInt(process.env.JOB_DELETE_AFTER_DAYS, 10) || 365,
   // Most open jobs a candidate's job list returns (newest first). Keeps that request bounded.
   JOB_LIST_LIMIT: parseInt(process.env.JOB_LIST_LIMIT, 10) || 500,
+  // Days between "Is this job still open?" emails to a recruiter, per job (modules/jobs/
+  // jobConfirmation.js): a job not posted or confirmed within that time is listed. 0 = no emails.
+  JOB_CONFIRM_EVERY_DAYS: Number.isNaN(parseInt(process.env.JOB_CONFIRM_EVERY_DAYS, 10))
+    ? 7
+    : Math.max(0, parseInt(process.env.JOB_CONFIRM_EVERY_DAYS, 10)),
   // Days a candidate waits before taking the same skill test again. The wait starts when a test
   // is started (its questions have been seen), submitted or not; other skills stay open.
   // 0 turns the wait off; missing or not a number → 7.

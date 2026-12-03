@@ -1,0 +1,52 @@
+// How many full profiles of non-applicants a company may open, and how many candidates it may
+// export (sheet case 16). The allowance is the free tier (Package RECRUITER_FREE) plus every
+// package the recruiter bought, each as granted at purchase (PaymentTransaction.grants). Any
+// unlimited (null) part makes the whole allowance unlimited, which is the default until an admin
+// sets numbers. Each candidate counts once per company (ProfileView / ProfileDownload).
+const { FREE_RECRUITER, getPackage, grantsOf } = require('../payments/plans');
+
+const total = (parts) => (parts.some((part) => part === null || part === undefined) ? null : parts.reduce((sum, part) => sum + part, 0));
+
+/** { profileViews: { limit, used }, profileDownloads: { limit, used } }; limit null = unlimited. */
+async function companyAllowance(prisma, company) {
+  const [free, paid, viewed, downloaded] = await Promise.all([
+    getPackage(FREE_RECRUITER),
+    prisma.paymentTransaction.findMany({ where: { userId: company.userId, status: 'PAID' } }),
+    prisma.profileView.count({ where: { companyId: company.id } }),
+    prisma.profileDownload.count({ where: { companyId: company.id } })
+  ]);
+  // Orders from before packages were editable have no grants: use the package as it is now.
+  const grants = await Promise.all(paid.map(async (order) => order.grants || grantsOf(await getPackage(order.planType))));
+  return {
+    profileViews: { limit: total([free?.profileViews ?? null, ...grants.map((g) => g.profileViews)]), used: viewed },
+    profileDownloads: { limit: total([free?.profileDownloads ?? null, ...grants.map((g) => g.profileDownloads)]), used: downloaded }
+  };
+}
+
+/** Opens one more profile if the allowance allows: { ok } or { ok: false, limit, used }. Re-opening is free. */
+async function useProfileView(prisma, company, profileId) {
+  if (await prisma.profileView.findFirst({ where: { companyId: company.id, profileId } })) return { ok: true };
+  const { profileViews } = await companyAllowance(prisma, company);
+  if (profileViews.limit !== null && profileViews.used >= profileViews.limit) return { ok: false, ...profileViews };
+  await prisma.profileView.createMany({ data: [{ companyId: company.id, profileId }], skipDuplicates: true });
+  return { ok: true };
+}
+
+/**
+ * Records an export of `profileIds` if the allowance covers the ones not exported before:
+ * { ok, newCount } or { ok: false, newCount, remaining }.
+ */
+async function useProfileDownloads(prisma, company, profileIds) {
+  const ids = [...new Set(profileIds)];
+  const earlier = await prisma.profileDownload.findMany({ where: { companyId: company.id, profileId: { in: ids } } });
+  const seen = new Set(earlier.map((row) => row.profileId));
+  const fresh = ids.filter((id) => !seen.has(id));
+  const { profileDownloads } = await companyAllowance(prisma, company);
+  if (profileDownloads.limit !== null && profileDownloads.used + fresh.length > profileDownloads.limit) {
+    return { ok: false, newCount: fresh.length, remaining: Math.max(0, profileDownloads.limit - profileDownloads.used) };
+  }
+  if (fresh.length) await prisma.profileDownload.createMany({ data: fresh.map((profileId) => ({ companyId: company.id, profileId })), skipDuplicates: true });
+  return { ok: true, newCount: fresh.length };
+}
+
+module.exports = { companyAllowance, useProfileView, useProfileDownloads };

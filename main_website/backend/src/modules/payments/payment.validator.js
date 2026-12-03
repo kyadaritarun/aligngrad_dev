@@ -1,17 +1,21 @@
 const { z } = require('zod');
-const { PLAN_TYPES } = require('./plans');
 
 // middleware/validate.js reads schema.body / .params / .query, so each schema is
 // a plain object (a bare z.object would be skipped silently; ISSUES A7).
 
-const planTypeSchema = z.enum(PLAN_TYPES, {
-  error: `planType must be one of ${PLAN_TYPES.join(', ')}`
-});
+// A Package.code (packages are edited by admins, so the list isn't fixed here).
+const planTypeSchema = z.string().trim().regex(/^[A-Z0-9_]{2,40}$/, 'Invalid plan type');
+const couponCode = z.string().trim().min(1).max(40);
 
 const createOrderSchema = {
   body: z.object({
-    planType: planTypeSchema
+    planType: planTypeSchema,
+    couponCode: couponCode.optional().nullable()
   })
+};
+
+const checkCouponSchema = {
+  body: z.object({ planType: planTypeSchema, code: couponCode })
 };
 
 // planType is accepted for older clients but ignored: the plan always comes from
@@ -27,5 +31,6 @@ const verifyPaymentSchema = {
 
 module.exports = {
   createOrderSchema,
+  checkCouponSchema,
   verifyPaymentSchema
 };

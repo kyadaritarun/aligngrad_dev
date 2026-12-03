@@ -47,3 +47,14 @@ export function externalResumeUrl(cand) {
 
 /** The candidate's application to `job`, if any (Application.studentId is the Profile id). */
 export const applicationFor = (cand, job) => (job?.applications || []).find((app) => app.studentId === candidateId(cand)) || null;
+
+/**
+ * The one bar a compared candidate misses by exactly one point, while meeting every other bar that
+ * can stop someone applying (same rule as backend retestInvite.js); null otherwise. Bars of 1 don't count.
+ */
+export function oneShortBar(comparison) {
+  const unmet = (comparison?.bars || []).filter((bar) => bar.gates && bar.state === 'below');
+  if (unmet.length !== 1) return null;
+  const [bar] = unmet;
+  return bar.minRating >= 2 && bar.score === bar.minRating - 1 ? bar : null;
+}

@@ -110,3 +110,38 @@ test('unknown applications return 404', async () => {
   const res = await callUpdate(user, 'ffffffffffffffffffffffff', { status: 'SHORTLISTED' });
   assert.strictEqual(res.statusCode, 404);
 });
+
+// ---- Sheet case 13: why a candidate is rejected (company-only) ------------------------------
+
+test('rejecting needs a reason, Other needs a note, and the candidate never sees them', async () => {
+  const parse = (body) => updateApplicationRoundsSchema.body.safeParse(body);
+  assert.strictEqual(parse({ status: 'REJECTED' }).success, false);
+  assert.strictEqual(parse({ status: 'REJECTED', rejectReason: 'OTHER' }).success, false);
+  assert.strictEqual(parse({ status: 'REJECTED', rejectReason: 'OTHER', rejectNote: 'Hired internally' }).success, true);
+  assert.strictEqual(parse({ roundStatuses: [{ roundNumber: 1, name: 'Tech', status: 'REJECTED' }] }).success, false, 'a rejected round needs it too');
+  assert.strictEqual(parse({ status: 'SHORTLISTED' }).success, true);
+
+  const { user, job } = await makeRecruiterWithJob();
+  const candidate = await prisma.user.create({ data: { email: 'rejected@example.com', password: 'x', role: 'STUDENT' } });
+  const candidateProfile = await prisma.profile.create({ data: { userId: candidate.id, name: 'Rejected Candidate', skills: [] } });
+  const app = await makeApplication(job.id, { studentId: candidateProfile.id });
+  const res = await callUpdate(user, app.id, { status: 'REJECTED', rejectReason: 'NO_SHOW', rejectNote: 'Missed the call twice' });
+  assert.strictEqual(res.statusCode, 200, JSON.stringify(res.body));
+  assert.strictEqual(res.body.rejectReason, 'NO_SHOW');
+  assert.strictEqual(res.body.rejectNote, 'Missed the call twice');
+
+  // Moving them on again clears the reason.
+  const back = await callUpdate(user, app.id, { status: 'SHORTLISTED' });
+  assert.strictEqual(back.body.rejectReason, null);
+
+  // The candidate's own list leaves the reason out.
+  await callUpdate(user, app.id, { status: 'REJECTED', rejectReason: 'SKILLS' });
+  const student = require('../../src/modules/students/student.controller');
+  const profile = await prisma.profile.findUnique({ where: { id: app.studentId } });
+  const mine = fakeRes();
+  await student.getStudentApplications({ user: { id: profile.userId, role: 'STUDENT' } }, mine);
+  assert.strictEqual(mine.statusCode, 200);
+  const own = mine.body.find((item) => item.id === app.id);
+  assert.ok(own, 'the application is listed');
+  assert.ok(!('rejectReason' in own) && !('rejectNote' in own));
+});

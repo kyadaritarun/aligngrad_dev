@@ -196,3 +196,50 @@ export const lines = (text) =>
     .split('\n')
     .map((line) => line.replace(/^[\s•*-]+/, '').trim())
     .filter(Boolean);
+
+/**
+ * Why a job's match % is what it is, from the server's matchBreakdown
+ * (backend modules/skills/candidateRecommendation.service.js): skills count for up to 50 points,
+ * preferences up to 30 and other signals up to 20, and the last two count only as far as the
+ * candidate has the job's skills. Returns { parts: [{ key, label, points, max, detail }], coverage }
+ * or null when the job has no score.
+ */
+export function matchParts(job) {
+  const b = job?.matchBreakdown;
+  if (!b || job.recommendationScore == null) return null;
+  const coverage = Math.min(100, Math.max(0, Number(b.coveragePercent) || 0));
+  const share = coverage / 100;
+  const total = Number(b.totalRequiredSkillsCount) || 0;
+  return {
+    coverage,
+    parts: [
+      {
+        key: 'skills',
+        label: 'Skills',
+        points: Math.round(0.5 * (Number(b.skillScore) || 0)),
+        max: 50,
+        detail: total ? `You have ${b.matchingSkillsCount || 0} of the ${total} skills this job asks for, scored against its bars.` : 'This job lists no skills.'
+      },
+      {
+        key: 'preferences',
+        label: 'Your preferences',
+        points: Math.round(share * 0.3 * (Number(b.preferenceScore) || 0)),
+        max: 30,
+        detail: 'Work mode, job type, location, experience and pay, compared with the preferences on your profile.'
+      },
+      {
+        key: 'signals',
+        label: 'Other signals',
+        points: Math.round(share * 0.2 * (Number(b.contextScore) || 0)),
+        max: 20,
+        detail: 'How new the job is and how well your projects use its skills.'
+      }
+    ]
+  };
+}
+
+/** "Skills 38/50 · Preferences 20/30 · Other 12/20" for a hover title; '' without a score. */
+export function matchSummary(job) {
+  const match = matchParts(job);
+  return match ? match.parts.map((part) => `${part.label} ${part.points}/${part.max}`).join(' · ') : '';
+}

@@ -13,6 +13,7 @@ import DashboardPage from '../features/dashboard/DashboardPage.jsx';
 import JobsPage from '../features/jobs/JobsPage.jsx';
 import StoragePage from '../features/storage/StoragePage.jsx';
 import SupportPage from '../features/support/SupportPage.jsx';
+import PricingPage from '../features/pricing/PricingPage.jsx';
 
 // Screen id (see navigation.js) → page. Pages are added here as they are built.
 const PAGES = {
@@ -21,6 +22,7 @@ const PAGES = {
   candidates: CandidatesPage,
   jobs: JobsPage,
   support: SupportPage,
+  pricing: PricingPage,
   courses: CoursesPage,
   analytics: AnalyticsPage,
   storage: StoragePage

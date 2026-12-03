@@ -28,6 +28,19 @@ const ROUND_OPTIONS = [
 ];
 const ROUND_VALUES = [...ROUND_OPTIONS.map(([value]) => value), 'QUALIFIED'];
 const FEEDBACK_MAX = 2000;
+const NOTE_MAX = 500;
+
+// Why a candidate is rejected (sheet case 13; backend recruiter.validator.js REJECT_REASONS).
+// Required when the status or a round is Rejected. Only your company sees them.
+const REJECT_REASONS = [
+  ['NO_SHOW', 'No show'],
+  ['SKILLS', 'Skills didn’t match'],
+  ['EXPERIENCE', 'Experience didn’t match'],
+  ['SALARY', 'Salary expectations didn’t match'],
+  ['LOCATION', 'Location or availability'],
+  ['COMMUNICATION', 'Communication'],
+  ['OTHER', 'Other']
+];
 
 /** Rounds in the shape the server validates; older rows may lack a number or name. */
 const normalizeRounds = (rounds) =>
@@ -81,6 +94,8 @@ export default function ManageApplicationModal({ row, token, onClose, onSaved })
   const initialStatus = app.status || 'APPLIED';
   const [status, setStatus] = useState(initialStatus);
   const [rounds, setRounds] = useState(() => normalizeRounds(app.roundStatuses));
+  const [rejectReason, setRejectReason] = useState(app.rejectReason || '');
+  const [rejectNote, setRejectNote] = useState(app.rejectNote || '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
 
@@ -88,6 +103,7 @@ export default function ManageApplicationModal({ row, token, onClose, onSaved })
   const statusIsValid = statusOptions.some(([value]) => value === status);
   const answers = Array.isArray(app.answers) ? app.answers : [];
   const name = student?.name || 'this candidate';
+  const rejecting = status === 'REJECTED' || rounds.some((round) => round.status === 'REJECTED');
 
   const updateRound = (index, patch) => setRounds((list) => list.map((round, i) => (i === index ? { ...round, ...patch } : round)));
 
@@ -96,10 +112,22 @@ export default function ManageApplicationModal({ row, token, onClose, onSaved })
       setError('Choose a pipeline status.');
       return;
     }
+    if (rejecting && !rejectReason) {
+      setError('Choose why you’re rejecting this candidate.');
+      return;
+    }
+    if (rejecting && rejectReason === 'OTHER' && !rejectNote.trim()) {
+      setError('Write a short note when the reason is “Other”.');
+      return;
+    }
     setSaving(true);
     setError('');
     try {
-      const json = { ...(statusIsValid ? { status } : {}), ...(rounds.length ? { roundStatuses: rounds } : {}) };
+      const json = {
+        ...(statusIsValid ? { status } : {}),
+        ...(rounds.length ? { roundStatuses: rounds } : {}),
+        ...(rejecting ? { rejectReason, rejectNote: rejectNote.trim() || null } : {})
+      };
       const res = await apiFetch(`/recruiter/applications/${app.id}/rounds`, { token, method: 'PUT', json });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -146,6 +174,26 @@ export default function ManageApplicationModal({ row, token, onClose, onSaved })
       <p className={`m-0 text-[13px] ${MUTED}`}>
         A round marked scheduled or in progress moves the candidate to Interview. A rejected round rejects the application. When every round is cleared, the candidate is marked as hired.
       </p>
+
+      {rejecting && (
+        <section aria-labelledby="reject-title" className="flex flex-col gap-2.5 rounded-[10px] border border-[#FED7AA] bg-[#FFF7ED] p-3.5">
+          <h3 id="reject-title" className="m-0 text-sm">
+            <span className="font-semibold">Why are you rejecting {name}?</span>
+          </h3>
+          <SelectControl size="sm" className="w-full sm:w-[280px]" aria-label="Reason for rejecting" value={rejectReason} onChange={setRejectReason} options={REJECT_REASONS} placeholder="Choose a reason" />
+          <label className="flex flex-col gap-1.5">
+            <span className={`text-[13px] ${MUTED}`}>Note {rejectReason === 'OTHER' ? '· required' : '· optional'}</span>
+            <textarea
+              value={rejectNote}
+              maxLength={NOTE_MAX}
+              onChange={(event) => setRejectNote(event.target.value)}
+              rows={2}
+              className="w-full resize-y rounded-[8px] border border-[#D5D9E0] bg-white px-3 py-2 text-sm text-[#023836] placeholder:text-[#6B7280] focus:border-[#0F7A55] focus:outline-none focus:ring-2 focus:ring-[#0F7A55]/20"
+            />
+          </label>
+          <span className={`text-[12.5px] ${MUTED}`}>Only your company sees the reason and the note. The candidate doesn’t.</span>
+        </section>
+      )}
 
       {answers.length > 0 && <ScreeningAnswers answers={answers} />}
 

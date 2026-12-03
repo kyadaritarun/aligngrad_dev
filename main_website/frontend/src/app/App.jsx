@@ -23,6 +23,8 @@ const AuthView = lazyPage(() => import('../features/Auth/pages/AuthView'));
 const ResetPasswordPage = lazyPage(() => import('../features/Auth/pages/ResetPasswordPage'));
 const StudentLayout = lazyPage(() => import('../features/Student/pages/StudentLayout'));
 const PublicJobBriefPage = lazyPage(() => import('../features/Student/pages/PublicJobBriefPage'));
+const ConfirmJobPage = lazyPage(() => import('../features/Recruiter/pages/ConfirmJobPage'));
+const PublicProfilePage = lazyPage(() => import('../features/Student/pages/PublicProfilePage'));
 const RecruiterLayout = lazyPage(() => import('../features/Recruiter/pages/RecruiterLayout'));
 const RecruiterLandingPage = lazyPage(() => import('../features/RecruiterLanding/pages/RecruiterLandingPage'));
 const CommonLandingPage = lazyPage(() => import('../features/CommonLanding/pages/CommonLandingPage'));
@@ -37,7 +39,7 @@ const opensSupport = () => new URLSearchParams(window.location.search).get('open
 
 // Addresses App shows itself (never a signed-in tab).
 const isAppOwnedPath = (path) =>
-  ['/job_brief', '/reset-password', '/privacy', '/terms', CANDIDATE_LANDING_PATH, RECRUITER_LANDING_PATH].some((p) => path.startsWith(p)) ||
+  ['/job_brief', '/confirm-job', '/u/', '/reset-password', '/privacy', '/terms', CANDIDATE_LANDING_PATH, RECRUITER_LANDING_PATH].some((p) => path.startsWith(p)) ||
   isUnderPath(path, '/candidate') ||
   isUnderPath(path, '/recruiter') ||
   path === COMMON_LANDING_PATH;
@@ -197,6 +199,16 @@ export default function App() {
   // Standalone public job brief view (unauthenticated or direct share link access)
   if (currentPath.startsWith('/job_brief')) {
     return <PublicJobBriefPage />;
+  }
+
+  // A student's shareable verified profile (sheet case 9), public
+  if (currentPath.startsWith('/u/')) {
+    return <PublicProfilePage />;
+  }
+
+  // "Is this job still open?" email link: confirms one job, no sign-in needed
+  if (currentPath.startsWith('/confirm-job')) {
+    return <ConfirmJobPage />;
   }
 
   // Standalone password reset view (unauthenticated or link access)

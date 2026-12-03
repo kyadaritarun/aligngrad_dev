@@ -11,7 +11,11 @@ const assert = require('node:assert');
 const crypto = require('crypto');
 const { prisma, isMock } = require('../../src/infrastructure/database');
 const controller = require('../../src/modules/payments/payment.controller');
-const { PLANS } = require('../../src/modules/payments/plans');
+// The packages the migration seeds (admins can edit them; the mock store starts with these).
+const PLANS = {
+  STUDENT_LIFETIME: { amount: 250000, label: 'Lifetime access' },
+  RECRUITER_5_PACK: { amount: 250000, jobCredits: 5, label: '5 job credits' }
+};
 const { createOrderSchema, verifyPaymentSchema } = require('../../src/modules/payments/payment.validator');
 
 const sign = (orderId, paymentId) => crypto
@@ -59,7 +63,7 @@ test('runs against the mock database', () => {
 
 test('validators are plain { body } objects so validate() actually runs them', () => {
   assert.ok(createOrderSchema.body && verifyPaymentSchema.body);
-  assert.strictEqual(createOrderSchema.body.safeParse({ planType: 'FREE_MONEY' }).success, false);
+  assert.strictEqual(createOrderSchema.body.safeParse({ planType: 'free money!' }).success, false);
   assert.strictEqual(verifyPaymentSchema.body.safeParse({ razorpay_order_id: 'o' }).success, false);
 });
 
@@ -144,7 +148,9 @@ test('status returns the server-side offer and quota; history lists only paid ro
     amount: PLANS.RECRUITER_5_PACK.amount,
     currency: 'INR',
     jobCredits: PLANS.RECRUITER_5_PACK.jobCredits,
-    label: PLANS.RECRUITER_5_PACK.label
+    label: PLANS.RECRUITER_5_PACK.label,
+    profileViews: null,
+    profileDownloads: null
   });
   assert.strictEqual(status.body.quotaInfo.jobPostingQuota, 1 + PLANS.RECRUITER_5_PACK.jobCredits);
 

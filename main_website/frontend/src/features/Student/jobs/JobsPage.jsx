@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { Lock, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react';
+import { BadgeCheck, Lock, RotateCcw, Search, SlidersHorizontal, X } from 'lucide-react';
 import { ALL_SKILLS } from '../../../constants';
 import { INDIAN_STATES } from '../../../constants/indianStates';
 import { FREE_PLAN_JOB_LIMIT } from '../../../utils/jobAccess';
@@ -317,7 +317,16 @@ export default function JobsPage({ profile, user, token, jobs = [], isPremium, i
                           </span>
                           <span className="flex min-w-0 flex-1 flex-col">
                             <span className={`text-[15px] font-bold ${INK}`}>{job.title}</span>
-                            <span className={`text-[14px] ${MUTED}`}>{[company, placeText(job)].filter(Boolean).join(' · ')}</span>
+                            <span className={`text-[14px] ${MUTED}`}>
+                              {company}
+                              {job.company?.verified && (
+                                <span title="Verified company: AlignGrad checked this company’s registration documents." className="ml-1 inline-flex align-[-3px] text-[#0167F6]">
+                                  <BadgeCheck aria-label="Verified company" className="size-4" />
+                                </span>
+                              )}
+                              {company && placeText(job) ? ' · ' : ''}
+                              {placeText(job)}
+                            </span>
                           </span>
                           <span className={`shrink-0 text-[12.5px] ${MUTED}`}>{postedText(job.createdAt)}</span>
                         </span>

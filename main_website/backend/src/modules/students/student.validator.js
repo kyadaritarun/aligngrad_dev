@@ -130,7 +130,9 @@ const updateProfileSchema = {
     preferredWorkModes: z.array(z.string().max(40)).max(10).optional().nullable(),
     preferredWorkTypes: z.array(z.string().max(40)).max(10).optional().nullable(),
     preferredLocations: z.array(z.string().max(100)).max(30, 'Too many locations').optional().nullable(),
-    openToAnyLocation: z.boolean().optional().nullable()
+    openToAnyLocation: z.boolean().optional().nullable(),
+    // The shareable profile at /u/<username> (sheet case 9).
+    publicProfile: z.boolean().optional()
   })
 };
 

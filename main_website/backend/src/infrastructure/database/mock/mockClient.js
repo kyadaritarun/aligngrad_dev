@@ -29,6 +29,7 @@ function mockRowMatches(row, where = {}) {
   if (!where || Object.keys(where).length === 0) return true;
   return Object.entries(where).every(([key, cond]) => {
     if (key === 'OR') return Array.isArray(cond) && cond.some(clause => mockRowMatches(row, clause));
+    if (key === 'AND') return (Array.isArray(cond) ? cond : [cond]).every(clause => mockRowMatches(row, clause));
     if (cond === null) return row[key] === null || row[key] === undefined;
     if (cond && typeof cond === 'object' && !(cond instanceof Date)) {
       if (Array.isArray(cond.in)) return cond.in.includes(row[key]);
@@ -43,7 +44,55 @@ function mockRowMatches(row, where = {}) {
   });
 }
 
+// Small tables for newer features (packages, coupons, profile views and downloads): the query
+// shapes their code uses, matched with mockRowMatches. `unique` lists the unique field sets.
+function simpleTable(key, { unique = [] } = {}) {
+  const rows = () => (mockDb[key] = mockDb[key] || []);
+  const clash = (data) => unique.some((fields) => rows().some((row) => fields.every((field) => row[field] === data[field])));
+  const insert = (data) => {
+    const row = { id: generateHexId(), createdAt: new Date(), updatedAt: new Date(), ...data };
+    rows().push(row);
+    return row;
+  };
+  return {
+    create: async ({ data }) => {
+      if (clash(data)) throw new Error(`Unique constraint failed on ${key}`);
+      return insert(data);
+    },
+    createMany: async ({ data = [], skipDuplicates = false }) => {
+      let count = 0;
+      for (const item of data) {
+        if (clash(item)) {
+          if (skipDuplicates) continue;
+          throw new Error(`Unique constraint failed on ${key}`);
+        }
+        insert(item);
+        count += 1;
+      }
+      return { count };
+    },
+    findFirst: async ({ where = {} } = {}) => rows().find((row) => mockRowMatches(row, where)) || null,
+    findUnique: async ({ where = {} } = {}) => rows().find((row) => mockRowMatches(row, where)) || null,
+    findMany: async ({ where = {}, orderBy } = {}) => {
+      const list = rows().filter((row) => mockRowMatches(row, where));
+      const [sortKey, direction] = Object.entries(orderBy || {})[0] || [];
+      return sortKey ? [...list].sort((a, b) => (comparable(a[sortKey]) - comparable(b[sortKey])) * (direction === 'desc' ? -1 : 1)) : list;
+    },
+    count: async ({ where = {} } = {}) => rows().filter((row) => mockRowMatches(row, where)).length,
+    update: async ({ where, data }) => {
+      const row = rows().find((item) => mockRowMatches(item, where));
+      if (!row) throw new Error(`${key} row not found`);
+      return Object.assign(row, data, { updatedAt: new Date() });
+    }
+  };
+}
+
 const mockClient = {
+  package: simpleTable('packages', { unique: [['code']] }),
+  coupon: simpleTable('coupons', { unique: [['code']] }),
+  couponRedemption: simpleTable('couponRedemptions', { unique: [['couponId', 'userId'], ['orderId']] }),
+  profileView: simpleTable('profileViews', { unique: [['companyId', 'profileId']] }),
+  profileDownload: simpleTable('profileDownloads', { unique: [['companyId', 'profileId']] }),
   // Interactive and array transactions. The mock runs on one event loop, so the
   // callback simply gets the mock client (no rollback).
   $transaction: async (arg) => (typeof arg === 'function' ? arg(mockClient) : Promise.all(arg)),
@@ -160,7 +209,7 @@ const mockClient = {
         if (data.introVideoUrl !== undefined) mockDb.profiles[idx].introVideoUrl = data.introVideoUrl;
         if (data.username !== undefined) mockDb.profiles[idx].username = data.username;
         if (data.profilePic !== undefined) mockDb.profiles[idx].profilePic = data.profilePic;
-        for (const key of ['preferredWorkModes', 'preferredWorkTypes', 'preferredLocations', 'openToAnyLocation', 'isOnboarded', 'skillsChangedAt']) {
+        for (const key of ['preferredWorkModes', 'preferredWorkTypes', 'preferredLocations', 'openToAnyLocation', 'isOnboarded', 'skillsChangedAt', 'publicProfile']) {
           if (data[key] !== undefined) mockDb.profiles[idx][key] = data[key];
         }
         return mockDb.profiles[idx];
@@ -275,7 +324,7 @@ const mockClient = {
           'stipendPartTime', 'stipendFullTime', 'duration',
           'roleResponsibilities', 'location', 'locationUrl', 'joiningMonth',
           'openings', 'edited', 'activeDays', 'opportunityType', 'showSalary',
-          'expiresAt', 'archivedAt', 'retainedAt', 'workMode', 'status', 'isPaused'
+          'expiresAt', 'archivedAt', 'retainedAt', 'workMode', 'status', 'isPaused', 'lastConfirmedAt', 'confirmRequestedAt'
         ];
         fields.forEach(field => {
           if (data[field] !== undefined) {
@@ -318,7 +367,8 @@ const mockClient = {
     },
     findMany: async ({ where }) => {
       let filtered = mockDb.applications;
-      if (where.studentId) filtered = filtered.filter(a => a.studentId === where.studentId);
+      if (where.studentId && Array.isArray(where.studentId.in)) filtered = filtered.filter(a => where.studentId.in.includes(a.studentId));
+      else if (where.studentId) filtered = filtered.filter(a => a.studentId === where.studentId);
       if (where.jobId && Array.isArray(where.jobId.in)) filtered = filtered.filter(a => where.jobId.in.includes(a.jobId));
       else if (where.jobId) filtered = filtered.filter(a => a.jobId === where.jobId);
       return filtered.map(a => {
@@ -349,6 +399,18 @@ const mockClient = {
       }
       return { count: initialCount - mockDb.applications.length };
     }
+  },
+  // "Invite to retest" (recruiter.controller.js inviteToRetest).
+  retestInvite: {
+    create: async ({ data }) => {
+      const list = (mockDb.retestInvites = mockDb.retestInvites || []);
+      if (list.some(r => r.jobId === data.jobId && r.profileId === data.profileId)) throw new Error('Unique constraint failed on (jobId, profileId)');
+      const row = { id: generateHexId(), createdAt: new Date(), ...data };
+      list.push(row);
+      return row;
+    },
+    findFirst: async ({ where = {} } = {}) => (mockDb.retestInvites || []).find(r => mockRowMatches(r, where)) || null,
+    findMany: async ({ where = {} } = {}) => (mockDb.retestInvites || []).filter(r => mockRowMatches(r, where)),
   },
   // Recruiter looks at a candidate's contact details (recruiter.controller.js revealCandidateContact).
   contactReveal: {
@@ -527,12 +589,7 @@ const mockClient = {
       mockDb.gigApplicants.push(newApplicant);
       return newApplicant;
     },
-    findMany: async ({ where }) => {
-      let filtered = mockDb.gigApplicants;
-      if (where.gigId) filtered = filtered.filter(a => a.gigId === where.gigId);
-      if (where.candidateId) filtered = filtered.filter(a => a.candidateId === where.candidateId);
-      return filtered;
-    },
+    findMany: async ({ where = {} } = {}) => mockDb.gigApplicants.filter(a => mockRowMatches(a, where)), // equality and { in }
     deleteMany: async ({ where }) => {
       const initialCount = mockDb.gigApplicants.length;
       if (where) {

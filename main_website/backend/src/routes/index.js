@@ -11,6 +11,7 @@ const communityRoutes = require('../modules/community/community.routes');
 const paymentRoutes = require('../modules/payments/payment.routes');
 const coursesRoutes = require('../modules/courses/course.routes');
 const supportRoutes = require('../modules/support/support.routes');
+const jobConfirmRoutes = require('../modules/jobs/jobConfirm.routes');
 
 // Mount domain routes under identical URI namespaces
 router.use('/auth', authRoutes);
@@ -22,5 +23,6 @@ router.use('/community', communityRoutes);
 router.use('/payments', paymentRoutes);
 router.use('/courses', coursesRoutes);
 router.use('/support', supportRoutes);
+router.use('/jobs', jobConfirmRoutes); // public "Is this job still open?" links
 
 module.exports = router;

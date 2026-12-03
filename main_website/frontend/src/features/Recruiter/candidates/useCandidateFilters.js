@@ -24,7 +24,8 @@ const EMPTY = {
   experience: '',
   match: '',
   sort: 'recommended',
-  onlyMeets: false
+  onlyMeets: false,
+  oneShort: false
 };
 
 /**
@@ -43,6 +44,7 @@ export default function useCandidateFilters({ compareJobId = '' } = {}) {
       search: undefined,
       skills: f.skills.map(({ name, minRating, verifiedOnly }) => ({ name, minRating: Number(minRating) || 0, verifiedOnly: Boolean(verifiedOnly) })),
       onlyMeets: Boolean(compareJobId) && f.onlyMeets,
+      oneShort: Boolean(compareJobId) && f.oneShort && !f.onlyMeets,
       compareJobId
     }),
     [f, compareJobId]
@@ -61,6 +63,7 @@ export default function useCandidateFilters({ compareJobId = '' } = {}) {
   if (f.match) chips.push({ label: MATCH_LABELS[f.match], clear: () => set('match')('') });
   if (f.sort !== 'recommended') chips.push({ label: `Sort: ${SORT_LABELS[f.sort]}`, clear: () => set('sort')('recommended') });
   if (compareJobId && f.onlyMeets) chips.push({ label: 'Meets all bars', clear: () => set('onlyMeets')(false) });
+  if (compareJobId && f.oneShort && !f.onlyMeets) chips.push({ label: 'One point short', clear: () => set('oneShort')(false) });
 
   const isUnfiltered = chips.length === 0 && f.skills.length === 0;
 

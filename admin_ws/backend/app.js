@@ -61,6 +61,7 @@ app.use('/api/storage', authMiddleware, require('./src/modules/storage').routes)
 app.use('/api/analytics', authMiddleware, require('./src/modules/analytics').routes);
 app.use('/api/courses', authMiddleware, require('./src/modules/courses').routes);
 app.use('/api/support', authMiddleware, require('./src/modules/support').routes);
+app.use('/api/pricing', authMiddleware, require('./src/modules/pricing').routes); // packages and coupons (sheet cases 18, 5)
 
 // Error handling
 app.use(errorHandler);

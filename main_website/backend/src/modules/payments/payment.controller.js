@@ -2,7 +2,9 @@ const crypto = require('crypto');
 const Razorpay = require('razorpay');
 const { prisma } = require('../../infrastructure/database');
 const env = require('../../config/env');
-const { PLANS, offerForRole } = require('./plans');
+const { getPackage, grantsOf, listPackages, offerForRole, offersForRole } = require('./plans');
+const { priceWithCoupon } = require('./coupons');
+const { companyAllowance } = require('../recruiters/profileAllowance');
 
 const PAYMENTS_NOT_CONFIGURED = 'Payments are not configured on the server. Please contact support.';
 
@@ -39,6 +41,30 @@ async function buildQuotaInfo(userId) {
   };
 }
 
+async function recruiterAllowance(userId) {
+  const company = await prisma.company.findUnique({ where: { userId } });
+  return company ? companyAllowance(prisma, company) : null;
+}
+
+/**
+ * POST /payments/coupon { planType, code }: what a coupon would take off a package for the caller,
+ * before paying (sheet case 5). The order checks it again.
+ */
+exports.checkCoupon = async (req, res) => {
+  try {
+    const plan = await getPackage(req.body.planType);
+    if (!plan || !plan.purchasable || !plan.active || plan.role !== req.user.role) {
+      return res.status(400).json({ error: 'This package isn’t available.' });
+    }
+    const priced = await priceWithCoupon(prisma, { code: req.body.code, user: req.user, pkg: plan });
+    if (priced.error) return res.status(400).json({ error: priced.error });
+    res.json({ code: priced.coupon.code, description: priced.coupon.description, amount: plan.amount, amountOff: priced.amountOff, finalAmount: priced.finalAmount });
+  } catch (err) {
+    console.error('[Payment] coupon check failed:', err);
+    res.status(500).json({ error: 'Server error checking the coupon' });
+  }
+};
+
 /**
  * Creates a Razorpay order for the caller's own plan (students: lifetime access,
  * recruiters: the job-credit pack).
@@ -49,10 +75,10 @@ exports.createOrder = async (req, res) => {
       return res.status(503).json({ error: PAYMENTS_NOT_CONFIGURED });
     }
 
-    const { planType } = req.body;
-    const plan = PLANS[planType];
-    if (!plan) {
-      return res.status(400).json({ error: 'Invalid plan type specified' });
+    const { planType, couponCode } = req.body;
+    const plan = await getPackage(planType);
+    if (!plan || !plan.purchasable || !plan.active) {
+      return res.status(400).json({ error: 'This package isn’t available.' });
     }
     if (plan.role !== req.user.role) {
       return res.status(403).json({ error: 'This plan is not available for your account type.' });
@@ -64,18 +90,31 @@ exports.createOrder = async (req, res) => {
       }
     }
 
+    // A coupon is checked again here: the client's price is never trusted (sheet case 5).
+    let amount = plan.amount;
+    let coupon = null;
+    let discount = null;
+    if (couponCode) {
+      const priced = await priceWithCoupon(prisma, { code: couponCode, user: req.user, pkg: plan });
+      if (priced.error) return res.status(400).json({ error: priced.error });
+      ({ coupon } = priced);
+      amount = priced.finalAmount;
+      discount = priced.amountOff;
+    }
+
     const razorpay = getRazorpayInstance();
     const shortUserId = req.user.id.slice(-6);
     const receipt = `rcpt_${shortUserId}_${Date.now()}`.slice(0, 40);
 
     const order = await razorpay.orders.create({
-      amount: plan.amount,
+      amount,
       currency: plan.currency,
       receipt,
       notes: {
         userId: req.user.id,
         userRole: req.user.role,
-        planType
+        planType,
+        ...(coupon ? { couponCode: coupon.code } : {})
       }
     });
 
@@ -83,10 +122,13 @@ exports.createOrder = async (req, res) => {
       data: {
         userId: req.user.id,
         orderId: order.id,
-        amount: plan.amount,
+        amount,
         currency: plan.currency,
         planType,
-        status: 'CREATED'
+        status: 'CREATED',
+        grants: grantsOf(plan), // what this purchase gives, fixed now (sheet case 18)
+        couponId: coupon?.id || null,
+        discount
       }
     });
 
@@ -95,7 +137,8 @@ exports.createOrder = async (req, res) => {
       amount: order.amount,
       currency: order.currency,
       keyId: env.RAZORPAY_KEY_ID,
-      planType
+      planType,
+      discount
     });
   } catch (err) {
     console.error('[Payment] Error creating order:', err);
@@ -133,10 +176,12 @@ exports.verifyPayment = async (req, res) => {
       return res.status(400).json({ error: 'Invalid payment signature. Verification failed.' });
     }
 
-    const plan = PLANS[transaction.planType];
+    const plan = await getPackage(transaction.planType);
     if (!plan) {
       return res.status(400).json({ error: 'This order is for an unknown plan.' });
     }
+    // What the order was sold with; orders from before packages were editable use the package now.
+    const grants = transaction.grants || grantsOf(plan);
     if (plan.role !== req.user.role) {
       return res.status(403).json({ error: 'This plan is not available for your account type.' });
     }
@@ -150,14 +195,23 @@ exports.verifyPayment = async (req, res) => {
         });
         if (claimed.count !== 1) return false; // a concurrent request got here first
 
-        await tx.user.update({
-          where: { id: req.user.id },
-          data: { plan: 'PREMIUM', planPurchasedAt: new Date() }
-        });
-        if (plan.jobCredits) {
+        if (grants.premium) {
+          await tx.user.update({
+            where: { id: req.user.id },
+            data: { plan: 'PREMIUM', planPurchasedAt: new Date() }
+          });
+        }
+        if (grants.jobCredits) {
           await tx.company.update({
             where: { userId: req.user.id },
-            data: { jobPostingQuota: { increment: plan.jobCredits } }
+            data: { jobPostingQuota: { increment: grants.jobCredits } }
+          });
+        }
+        // The coupon is used up only now that the payment went through (sheet case 5).
+        if (transaction.couponId) {
+          await tx.couponRedemption.createMany({
+            data: [{ couponId: transaction.couponId, userId: req.user.id, orderId, amountOff: transaction.discount || 0 }],
+            skipDuplicates: true
           });
         }
         return true;
@@ -178,7 +232,7 @@ exports.verifyPayment = async (req, res) => {
       alreadyProcessed: !granted,
       message: granted ? 'Payment verified and plan upgraded successfully!' : 'This payment was already verified.',
       plan: 'PREMIUM',
-      quotaInfo: plan.jobCredits ? await buildQuotaInfo(req.user.id) : null
+      quotaInfo: grants.jobCredits ? await buildQuotaInfo(req.user.id) : null
     });
   } catch (err) {
     console.error('[Payment] Error verifying payment:', err);
@@ -206,8 +260,11 @@ exports.getPlanStatus = async (req, res) => {
       planPurchasedAt: user.planPurchasedAt,
       isPremium: (user.plan === 'PREMIUM'),
       role: user.role,
-      offer: offerForRole(user.role),
-      quotaInfo: user.role === 'RECRUITER' ? await buildQuotaInfo(user.id) : null
+      offer: await offerForRole(user.role),
+      offers: await offersForRole(user.role),
+      quotaInfo: user.role === 'RECRUITER' ? await buildQuotaInfo(user.id) : null,
+      // Profile views and downloads used and allowed (sheet case 16); limit null = unlimited.
+      profileAllowance: user.role === 'RECRUITER' ? await recruiterAllowance(user.id) : null
     });
   } catch (err) {
     console.error('[Payment] Error fetching plan status:', err);
@@ -218,6 +275,7 @@ exports.getPlanStatus = async (req, res) => {
 /** The caller's completed payments, newest first. Gateway ids and signatures are not returned. */
 exports.getPaymentHistory = async (req, res) => {
   try {
+    const packages = await listPackages();
     const rows = await prisma.paymentTransaction.findMany({
       where: { userId: req.user.id, status: 'PAID' },
       orderBy: { updatedAt: 'desc' },
@@ -228,7 +286,7 @@ exports.getPaymentHistory = async (req, res) => {
       payments: rows.map((row) => ({
         id: row.id,
         planType: row.planType,
-        label: PLANS[row.planType]?.label || row.planType,
+        label: packages.find((pkg) => pkg.code === row.planType)?.label || row.planType,
         amount: row.amount,
         currency: row.currency,
         status: row.status,

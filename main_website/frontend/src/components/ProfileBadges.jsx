@@ -1,10 +1,11 @@
 import { useId } from 'react';
-import { BadgeCheck, ShieldCheck } from 'lucide-react';
+import { BadgeCheck, BriefcaseBusiness, ShieldCheck } from 'lucide-react';
 
 // The badges a candidate's profile has earned, as the server works them out
 // (backend modules/students/profileBadges.js → `badges` on the profile):
 //   completeProfile: the profile is 100% complete;
-//   verifiedSkills:  every skill with an AlignGrad test was passed at 7/10 (70%) or more.
+//   verifiedSkills:  every skill with an AlignGrad test was passed at 7/10 (70%) or more;
+//   hiredOnAlignGrad: a company marked one of their applications hired.
 // Shown on the candidate's own profile and wherever recruiters see the profile. Each badge
 // explains itself on hover, and on keyboard focus or a tap.
 const BADGES = [
@@ -21,6 +22,13 @@ const BADGES = [
     icon: ShieldCheck,
     tip: 'Every skill that has an AlignGrad test was passed with 7/10 (70%) or more.',
     tone: 'border-[#BFCDF5] bg-[#E8EEFF] text-[#0B3FA8]'
+  },
+  {
+    key: 'hiredOnAlignGrad',
+    label: 'Hired on AlignGrad',
+    icon: BriefcaseBusiness,
+    tip: 'A company on AlignGrad marked this candidate as hired.',
+    tone: 'border-[#E4D3F7] bg-[#F4ECFD] text-[#5B2AA6]'
   }
 ];
 

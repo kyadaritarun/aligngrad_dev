@@ -148,6 +148,8 @@ export default function ProfilePage({ data, user, token, focus, generalDone, vid
           onEditItem={open}
           onPlayVideo={(url, title) => setPlayer({ url, title })}
           onDownloadResume={onDownloadResume}
+          onSaveProfile={onSaveProfile}
+          onNotify={onNotify}
         />
       )}
 

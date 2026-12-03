@@ -1,7 +1,7 @@
 const jwt = require('jsonwebtoken');
 const env = require('../config/env');
 const { isMock } = require('../infrastructure/database');
-const { noteRecruiterActivity } = require('../modules/recruiters/recruiterActivity');
+const { noteUserActivity } = require('../modules/recruiters/recruiterActivity');
 
 const OBJECT_ID_REGEX = /^[0-9a-fA-F]{24}$/;
 
@@ -27,7 +27,7 @@ module.exports = (req, res, next) => {
     }
 
     req.user = decoded;
-    noteRecruiterActivity(decoded); // "last active" for the admin portal; never blocks the request
+    noteUserActivity(decoded); // "last active" for the admin portal and recruiters; never blocks the request
     next();
   } catch (err) {
     res.status(401).json({ error: 'Invalid token.' });

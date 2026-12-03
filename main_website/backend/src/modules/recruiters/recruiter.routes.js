@@ -14,7 +14,8 @@ const {
   updateApplicationRoundsSchema,
   candidateSearchSchema,
   candidateIdSchema,
-  revealContactSchema
+  revealContactSchema,
+  retestInviteSchema
 } = require('./recruiter.validator');
 const { updateCompanySchema, updateCompanyPhotosSchema } = require('./recruiterCompany.validator');
 const { requireRecruiter, requireApprovedRecruiter } = require('./companyVerification');
@@ -36,6 +37,8 @@ router.get('/jobs', authMiddleware, relaxedLimit, requireRecruiter, recruiterCon
 router.post('/candidates/search', authMiddleware, relaxedLimit, requireApprovedRecruiter, validate(candidateSearchSchema), recruiterController.searchCandidates);
 router.get('/candidates/facets', authMiddleware, relaxedLimit, requireApprovedRecruiter, recruiterController.getCandidateFacets);
 router.get('/candidates/:candidateId', authMiddleware, relaxedLimit, requireApprovedRecruiter, validate(candidateIdSchema), recruiterController.getCandidateDetail);
+router.post('/candidates/export', authMiddleware, relaxedLimit, requireApprovedRecruiter, validate(candidateSearchSchema), recruiterController.exportCandidates);
+router.post('/candidates/:candidateId/retest-invite', authMiddleware, relaxedLimit, requireApprovedRecruiter, validate(retestInviteSchema), recruiterController.inviteToRetest);
 router.post('/candidates/:candidateId/contact', authMiddleware, relaxedLimit, requireApprovedRecruiter, validate(revealContactSchema), recruiterController.revealCandidateContact);
 router.get('/candidates/:candidateId/tests', authMiddleware, relaxedLimit, requireApprovedRecruiter, validate(candidateIdSchema), recruiterController.getCandidateTests);
 router.put('/applications/:applicationId/rounds', authMiddleware, relaxedLimit, requireApprovedRecruiter, validate(updateApplicationRoundsSchema), recruiterController.updateApplicationRounds);

@@ -64,7 +64,8 @@ test('verified skills: every skill with a test passed at 7/10 or more, at least 
   assert.strictEqual(hasVerifiedSkills({ skills: [{ name: 'Python', verifiedRating: 6 }] }, QUIZ), false);
   assert.strictEqual(hasVerifiedSkills({ skills: [{ name: 'Teamwork', rating: 9 }] }, QUIZ), false, 'no tested skill at all');
   assert.strictEqual(hasVerifiedSkills({ skills: [] }, QUIZ), false);
-  assert.deepStrictEqual(profileBadges(FULL, QUIZ), { completeProfile: true, verifiedSkills: true });
+  assert.deepStrictEqual(profileBadges(FULL, QUIZ), { completeProfile: true, verifiedSkills: true, hiredOnAlignGrad: false });
+  assert.strictEqual(profileBadges(FULL, QUIZ, { hired: true }).hiredOnAlignGrad, true);
 });
 
 test('the candidate’s own profile and the recruiter’s view both carry the badges', async () => {
@@ -76,7 +77,7 @@ test('the candidate’s own profile and the recruiter’s view both carry the ba
   const own = fakeRes();
   await student.getProfile({ user: { id: user.id, role: 'STUDENT' } }, own);
   assert.strictEqual(own.statusCode, 200);
-  assert.deepStrictEqual(own.body.badges, { completeProfile: true, verifiedSkills: true });
+  assert.deepStrictEqual(own.body.badges, { completeProfile: true, verifiedSkills: true, hiredOnAlignGrad: false });
 
   // A recruiter who never got an application from this candidate sees no contact details, but
   // the badges still reflect the full profile.
@@ -86,5 +87,16 @@ test('the candidate’s own profile and the recruiter’s view both carry the ba
   await recruiter.getCandidateDetail({ user: { id: hr.id, role: 'RECRUITER' }, params: { candidateId: profile.id } }, view);
   assert.strictEqual(view.statusCode, 200);
   assert.ok(!('phone' in view.body), 'contact hidden');
-  assert.deepStrictEqual(view.body.badges, { completeProfile: true, verifiedSkills: true });
+  assert.deepStrictEqual(view.body.badges, { completeProfile: true, verifiedSkills: true, hiredOnAlignGrad: false });
+
+  // Once a company marks one of their applications hired, both views show "Hired on AlignGrad".
+  const company = await prisma.company.findUnique({ where: { userId: hr.id } });
+  const job = await prisma.job.create({ data: { companyId: company.id, title: 'Analyst', description: 'x', requirements: [] } });
+  await prisma.application.create({ data: { jobId: job.id, studentId: profile.id, status: 'HIRED' } });
+  const ownAgain = fakeRes();
+  await student.getProfile({ user: { id: user.id, role: 'STUDENT' } }, ownAgain);
+  assert.strictEqual(ownAgain.body.badges.hiredOnAlignGrad, true);
+  const viewAgain = fakeRes();
+  await recruiter.getCandidateDetail({ user: { id: hr.id, role: 'RECRUITER' }, params: { candidateId: profile.id } }, viewAgain);
+  assert.strictEqual(viewAgain.body.badges.hiredOnAlignGrad, true);
 });

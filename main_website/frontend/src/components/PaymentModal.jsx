@@ -1,14 +1,14 @@
-import React, { useState } from 'react';
-import { X, ShieldCheck, Check, Sparkles, Lock, AlertCircle, ArrowRight } from 'lucide-react';
-import { createPaymentOrder, openRazorpayCheckout } from '../services/paymentService';
+import React, { useEffect, useState } from 'react';
+import { X, ShieldCheck, Check, Sparkles, Lock, AlertCircle, ArrowRight, TicketPercent } from 'lucide-react';
+import { checkCoupon, createPaymentOrder, getPaymentPlanStatus, openRazorpayCheckout } from '../services/paymentService';
 import { formatInr } from '../utils/format';
 
 export default function PaymentModal({
   isOpen,
   onClose,
   planType = 'STUDENT_LIFETIME',
-  // Optional server offer from GET /payments/status ({ amount, jobCredits }); when
-  // given, the recruiter pack's price and credit count are shown from it.
+  // Optional server offer from GET /payments/status ({ planType, amount, jobCredits, label }).
+  // Without one the modal loads it: prices are set by admins (sheet case 18), never built in.
   offer = null,
   // Optional reason the modal opened (e.g. the server's "free plan includes one gig" message).
   notice = '',
@@ -19,19 +19,57 @@ export default function PaymentModal({
 }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [loadedOffer, setLoadedOffer] = useState(null);
+  const [couponInput, setCouponInput] = useState('');
+  const [coupon, setCoupon] = useState(null); // { code, amountOff, finalAmount } once applied
+  const [couponBusy, setCouponBusy] = useState(false);
+  const [couponError, setCouponError] = useState('');
+
+  useEffect(() => {
+    if (!isOpen || offer || !token) return undefined;
+    let cancelled = false;
+    getPaymentPlanStatus(token)
+      .then((status) => {
+        if (!cancelled) setLoadedOffer(status?.offer || null);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err?.message || 'The price couldn’t be loaded. Try again.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, offer, token]);
 
   if (!isOpen) return null;
 
-  const isStudent = planType === 'STUDENT_LIFETIME';
-  const packPrice = offer?.amount ? formatInr(offer.amount) : '₹2,500';
-  const packCredits = offer?.jobCredits || 5;
+  const current = offer || loadedOffer;
+  const orderPlanType = current?.planType || planType;
+  const isStudent = orderPlanType === 'STUDENT_LIFETIME' || (!current && planType === 'STUDENT_LIFETIME');
+  const fullPrice = current?.amount != null ? formatInr(current.amount) : '';
+  const packPrice = coupon ? formatInr(coupon.finalAmount) : fullPrice || 'Loading price…';
+  const packCredits = current?.jobCredits ?? null;
+
+  const applyCoupon = async (event) => {
+    event.preventDefault();
+    if (!couponInput.trim()) return;
+    setCouponBusy(true);
+    setCouponError('');
+    try {
+      const result = await checkCoupon(token, orderPlanType, couponInput.trim());
+      setCoupon(result);
+    } catch (err) {
+      setCoupon(null);
+      setCouponError(err.message);
+    }
+    setCouponBusy(false);
+  };
 
   const planDetails = isStudent
     ? {
         title: 'AlignGrade Student Pro',
         subtitle: 'Lifetime Career Acceleration & Verified Opportunities',
         badge: 'One-Time Payment • Lifetime Access',
-        price: '₹2,500',
+        price: packPrice,
         billingLabel: 'One-time lifetime payment • Zero recurring fees',
         features: [
           'Unlock job openings across the platform, including gated listings.',
@@ -43,13 +81,13 @@ export default function PaymentModal({
         ]
       }
     : {
-        title: `Recruiter ${packCredits}-Job Pack`,
+        title: packCredits ? `Recruiter ${packCredits}-Job Pack` : current?.label || 'Recruiter pack',
         subtitle: 'Scale Your Hiring Pipeline with Verified Talent',
-        badge: `${packCredits} Jobs + ${packCredits} Gigs • ${packPrice} Pack`,
+        badge: packCredits ? `${packCredits} Jobs + ${packCredits} Gigs • ${packPrice} Pack` : `${packPrice} Pack`,
         price: packPrice,
-        billingLabel: `${packCredits} Job Posts + ${packCredits} Gig Posts • Repeatable Quota`,
+        billingLabel: packCredits ? `${packCredits} Job Posts + ${packCredits} Gig Posts • Repeatable Quota` : 'Repeatable pack',
         features: [
-          `Publish up to ${packCredits} more job openings and ${packCredits} more gigs.`,
+          packCredits ? `Publish up to ${packCredits} more job openings and ${packCredits} more gigs.` : 'Publish more job openings and gigs.',
           'Define required skills and minimum proficiency levels for each role.',
           'Discover candidates whose verified skills align with your requirements.',
           'Review candidate profiles, skill ratings, and assessment results.',
@@ -64,13 +102,13 @@ export default function PaymentModal({
       setError(null);
 
       // 1. Request backend to create Razorpay Order
-      const order = await createPaymentOrder(token, planType);
+      const order = await createPaymentOrder(token, orderPlanType, coupon?.code);
 
       // 2. Launch Razorpay standard checkout popup
       openRazorpayCheckout({
         token,
         order,
-        planType,
+        planType: orderPlanType,
         user,
         onSuccess: (res) => {
           setLoading(false);
@@ -188,10 +226,39 @@ export default function PaymentModal({
                   INR
                 </span>
               </div>
+              {coupon && fullPrice && (
+                <div className="mt-1 text-xs font-sans text-on-surface-variant">
+                  <span className="line-through">{fullPrice}</span> · {coupon.code}: {formatInr(coupon.amountOff)} off
+                </div>
+              )}
               <div className="mt-1 text-xs font-sans text-on-surface-variant">
                 {planDetails.billingLabel}
               </div>
             </div>
+
+            {/* Coupon code (sheet case 5): checked again by the server when the order is made */}
+            <form onSubmit={applyCoupon} className="mb-4 flex flex-col gap-1.5">
+              <label htmlFor="coupon-code" className="text-xs font-sans font-semibold text-on-surface-variant inline-flex items-center gap-1.5">
+                <TicketPercent aria-hidden="true" className="w-3.5 h-3.5" /> Have a coupon code?
+              </label>
+              <div className="flex gap-2">
+                <input
+                  id="coupon-code"
+                  value={couponInput}
+                  onChange={(e) => {
+                    setCouponInput(e.target.value);
+                    if (coupon) setCoupon(null);
+                  }}
+                  maxLength={40}
+                  disabled={loading || !current}
+                  className="min-w-0 flex-1 rounded-lg border border-outline-variant bg-surface px-3 py-2 text-sm uppercase text-on-surface focus:outline-none focus:ring-2 focus:ring-emerald-600/30"
+                />
+                <button type="submit" disabled={couponBusy || loading || !current || !couponInput.trim()} className="rounded-lg border border-outline-variant px-3 py-2 text-sm font-semibold text-on-surface disabled:opacity-50">
+                  {couponBusy ? 'Checking…' : coupon ? 'Applied' : 'Apply'}
+                </button>
+              </div>
+              {couponError && <span role="alert" className="text-xs text-rose-700 dark:text-rose-300">{couponError}</span>}
+            </form>
 
             {/* Plan Specs Breakdown */}
             <div className="space-y-2 py-3 border-y border-outline-variant/70 text-xs font-sans mb-4">
@@ -221,7 +288,7 @@ export default function PaymentModal({
             {/* Pay Button */}
             <button
               onClick={handleInitiatePayment}
-              disabled={loading}
+              disabled={loading || !current}
               className="w-full py-3.5 px-4 bg-emerald-800 hover:bg-emerald-900 active:scale-[0.99] text-white font-headline font-semibold text-sm rounded-xl transition-all shadow-md shadow-emerald-950/20 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed group"
             >
               {loading ? (

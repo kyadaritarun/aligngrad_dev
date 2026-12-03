@@ -1,11 +1,15 @@
+import { useState } from 'react';
 import { Award, Briefcase, ExternalLink, Eye, FolderGit2, Globe, GraduationCap, Link as LinkIcon, Mail, Phone, Play, ShieldCheck, User, Video } from 'lucide-react';
 import { getApplicationStage, STAGE_CONFIG } from '../../../../utils/hiringProgress';
 import { CARD, LINK, MUTED, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../../components/accountStyles';
-import { applicationFor, educationLine, skillName } from '../candidateData';
+import { applicationFor, educationLine, oneShortBar, skillName } from '../candidateData';
+import { apiFetch } from '../../../../services/apiClient';
+import { formatShortDate } from '../../../../utils/format';
 import { CandidateAvatar, Tag } from './bits';
 import { ContactToggle } from '../../components/ContactReveal';
 import { useContactReveal } from '../../components/useContactReveal';
 import ProfileBadges from '../../../../components/ProfileBadges';
+import { lastActiveText } from '../../../../utils/format';
 
 const SOCIAL = [
   ['linkedin', 'showLinkedin', 'LinkedIn', LinkIcon],
@@ -50,6 +54,48 @@ function Item({ title, subtitle, aside, children }) {
 }
 
 /** "Skills vs. <job>": score bar with a tick at the job's minimum (design). */
+/**
+ * "Invite to retest" (sheet case 8): for a candidate one point short of one bar. The server emails
+ * them which test to retake and the score the job needs; the recruiter never sees their address.
+ * Once per job and candidate.
+ */
+function RetestInvite({ cand, job, bar, token }) {
+  const [invitedAt, setInvitedAt] = useState(cand.retestInvitedAt || null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const send = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      const res = await apiFetch(`/recruiter/candidates/${encodeURIComponent(cand.id)}/retest-invite`, { token, method: 'POST', json: { jobId: job.id } });
+      const body = await res.json().catch(() => ({}));
+      if (res.ok || body.invitedAt) setInvitedAt(body.invitedAt || new Date().toISOString());
+      else setError(body.error || 'The invitation couldn’t be sent. Try again.');
+    } catch {
+      setError('The invitation couldn’t be sent. Check your connection.');
+    }
+    setBusy(false);
+  };
+  return (
+    <div className="flex flex-col gap-2 rounded-[10px] border border-[#BFE0D8] bg-[#F1F8F6] px-3.5 py-3">
+      <span className="font-semibold text-[#023836]">
+        One point short on {bar.skillName} ({bar.score} / {bar.minRating})
+      </span>
+      {invitedAt ? (
+        <span className={`text-[13.5px] ${MUTED}`}>Invited to retake the {bar.skillName} test on {formatShortDate(invitedAt)}.</span>
+      ) : (
+        <>
+          <span className={`text-[13.5px] ${MUTED}`}>They meet every other bar. We’ll email them to retake the {bar.skillName} test; you won’t see their address.</span>
+          <button type="button" onClick={send} disabled={busy} className={`${SECONDARY_BUTTON} h-10 self-start px-4`}>
+            {busy ? 'Sending…' : 'Invite to retest'}
+          </button>
+        </>
+      )}
+      {error && <span role="alert" className="text-[13px] text-[#B42318]">{error}</span>}
+    </div>
+  );
+}
+
 function JobBars({ job, comparison }) {
   const firstGap = comparison.bars.find((bar) => bar.gates && bar.state === 'below');
   const untested = comparison.bars.filter((bar) => !bar.gates).map((bar) => bar.skillName);
@@ -117,6 +163,7 @@ export default function CandidateDossier({ cand, job, token, onViewProfile, onPl
             </h2>
             {cand.username && <span className="text-[13px] font-medium text-[#0F7A55]">@{cand.username}</span>}
             {meta && <span className={MUTED}>{meta}</span>}
+            {cand.lastActiveAt && <span className={`text-[13px] ${MUTED}`}>{lastActiveText(cand.lastActiveAt)}</span>}
             <ProfileBadges badges={cand.badges} className="mt-1" />
           </div>
         </div>
@@ -127,6 +174,9 @@ export default function CandidateDossier({ cand, job, token, onViewProfile, onPl
       </div>
 
       {job && cand.comparison && <JobBars job={job} comparison={cand.comparison} />}
+      {job && token && oneShortBar(cand.comparison) && (
+        <RetestInvite key={`${cand.id}-${job.id}`} cand={cand} job={job} bar={oneShortBar(cand.comparison)} token={token} />
+      )}
 
       <div className="flex flex-col gap-1 rounded-[10px] bg-[#F4F8F6] p-3.5">
         <span>

@@ -213,7 +213,7 @@ exports.createGig = async (req, res) => {
     const allowed = company?.jobPostingQuota ?? 1;
     const posted = await prisma.gig.count({ where: { ownerId: req.user.id } });
     if (posted >= allowed) {
-      const pack = offerForRole('RECRUITER')?.jobCredits;
+      const pack = (await offerForRole('RECRUITER'))?.jobCredits;
       return res.status(403).json({
         error: `${allowed === 1 ? 'The free plan includes one gig.' : `You have used all ${allowed} of your gig posts.`}${pack ? ` Buy a credit pack to post ${pack} more gigs and ${pack} more jobs.` : ''}`,
         code: 'UPGRADE_REQUIRED'

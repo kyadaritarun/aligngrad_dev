@@ -26,6 +26,7 @@ import {
   tileColor,
   todayText
 } from './homeData';
+import { matchSummary } from '../jobs/jobsData';
 
 const LINK_BUTTON = 'inline-flex items-center gap-1 rounded-[6px] font-semibold text-[#0167F6] hover:text-[#0052C8] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0167F6]';
 
@@ -238,7 +239,7 @@ export default function CandidateHome({ profile, user, jobs = [], applications =
                             <Check aria-hidden="true" className="size-4" strokeWidth={2.6} />
                             {barsText(job)}
                           </span>
-                          {job.recommendationScore != null && <span className="rounded-full bg-[#F1ECFF] px-2 py-0.5 text-[12px] font-bold text-[#5B2AA6]">{job.recommendationScore}% match</span>}
+                          {job.recommendationScore != null && <span title={matchSummary(job) || undefined} className="rounded-full bg-[#F1ECFF] px-2 py-0.5 text-[12px] font-bold text-[#5B2AA6]">{job.recommendationScore}% match</span>}
                         </span>
                       </button>
                     );

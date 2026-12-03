@@ -103,6 +103,11 @@ function startJobRetention(prisma, { runOncePer = require('../../infrastructure/
       if (result.slimmed || result.deleted || result.retained) {
         console.log(`[jobs] retention: ${result.slimmed} slimmed, ${result.deleted} deleted, ${result.retained} kept for their hires`);
       }
+      // "Is this job still open?" emails (loaded here: jobConfirmation.js uses this file's isJobOpen).
+      const asked = await require('./jobConfirmation').runJobConfirmations(prisma);
+      if (asked.emails || asked.failed) {
+        console.log(`[jobs] "still open?" emails: ${asked.emails} sent for ${asked.jobs} jobs, ${asked.failed} failed`);
+      }
     } catch (err) {
       console.error('[jobs] retention run failed:', err.message);
     }
@@ -116,13 +121,14 @@ function startJobRetention(prisma, { runOncePer = require('../../infrastructure/
 }
 
 /**
- * When an open job was last confirmed live, for candidates ("Verified active 2 days ago"): the later
- * of when it was posted and when its recruiter last used the portal (User.lastActiveAt, written by
- * modules/recruiters/recruiterActivity.js). Candidates only see open jobs, so this means "open, and
- * the recruiter was on AlignGrad then". null when neither date is known.
+ * When an open job was last confirmed live, for candidates ("Verified active 2 days ago"): the latest
+ * of when it was posted, when the recruiter confirmed it from the "still open?" email
+ * (Job.lastConfirmedAt, modules/jobs/jobConfirmation.js), and when its recruiter last used the
+ * portal (User.lastActiveAt, modules/recruiters/recruiterActivity.js). Candidates only see open
+ * jobs. null when no date is known.
  */
 function jobVerifiedAt(job, recruiterLastActiveAt) {
-  const times = [job?.createdAt, recruiterLastActiveAt]
+  const times = [job?.createdAt, job?.lastConfirmedAt, recruiterLastActiveAt]
     .map((value) => (value ? new Date(value).getTime() : NaN))
     .filter((time) => Number.isFinite(time));
   return times.length ? new Date(Math.max(...times)) : null;

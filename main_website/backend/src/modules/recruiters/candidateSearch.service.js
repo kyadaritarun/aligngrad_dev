@@ -135,6 +135,22 @@ function compareSkills(skills, bars) {
 /** SQL: meets every bar that can stop someone applying. */
 const meetsAllBars = (bars) => bars.filter((bar) => bar.gates).map((bar) => hasSkill(bar.keys, Prisma.sql`AND cs."score" >= ${bar.minRating}`));
 
+/**
+ * SQL: meets every bar that can stop someone applying except one, and misses that one by exactly
+ * one point (sheet case 8: "invite them to retest"). A skill held under several names counts at
+ * its highest score, as in compareSkills. Bars of 1 don't count (one short of 1 is not having it).
+ */
+function oneShortOfBars(bars) {
+  const gating = bars.filter((bar) => bar.gates);
+  const meets = (bar) => hasSkill(bar.keys, Prisma.sql`AND cs."score" >= ${bar.minRating}`);
+  const shortByOne = gating
+    .filter((bar) => bar.minRating >= 2)
+    .map((bar) => Prisma.sql`(${hasSkill(bar.keys, Prisma.sql`AND cs."score" = ${bar.minRating - 1}`)} AND NOT ${meets(bar)})`);
+  if (shortByOne.length === 0) return Prisma.sql`FALSE`;
+  const metCount = Prisma.join(gating.map((bar) => Prisma.sql`(CASE WHEN ${meets(bar)} THEN 1 ELSE 0 END)`), ' + ');
+  return Prisma.sql`((${metCount}) = ${gating.length - 1} AND (${Prisma.join(shortByOne, ' OR ')}))`;
+}
+
 /* ------------------------------------------------------------------ filters */
 
 function conditions(filters, { quizSkills, ids, excludeProfileIds, matchScore }) {
@@ -229,7 +245,7 @@ async function searchCandidates({ filters, page, pageSize, demand, job, quizSkil
   const bars = job ? comparisonBars(job, quizSkills) : null;
 
   const base = conditions(filters, { quizSkills, ids, excludeProfileIds, matchScore });
-  const filtered = bars && filters.onlyMeets ? [...base, ...meetsAllBars(bars)] : base;
+  const filtered = bars && filters.onlyMeets ? [...base, ...meetsAllBars(bars)] : bars && filters.oneShort ? [...base, oneShortOfBars(bars)] : base;
   const verifiedSort = filters.sort === 'verified_desc';
   const join = hasDemand ? MATCH_JOIN : Prisma.empty;
   const extraJoin = verifiedSort ? verifiedJoin() : Prisma.empty;

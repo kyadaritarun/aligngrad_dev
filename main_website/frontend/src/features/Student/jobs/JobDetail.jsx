@@ -3,7 +3,7 @@ import { BadgeCheck, CheckCircle2, Download, GraduationCap, Lock, Plus, Share2 }
 import { BODY, CARD, GRADIENT, HEADING_FONT, INK, MUTED, PRIMARY, SECONDARY, SMALL, SOFT } from '../profile/profileTheme';
 import { ConfirmDialog } from '../profile/ui';
 import { downloadJobBrief } from './jobBriefPdf';
-import { closesText, companyOf, evaluateBars, initialOf, kindText, lines, payText, placeText, postedText, tileColor } from './jobsData';
+import { closesText, companyOf, evaluateBars, initialOf, kindText, lines, matchParts, payText, placeText, postedText, tileColor } from './jobsData';
 
 function Tile({ name, size }) {
   return (
@@ -56,6 +56,7 @@ export default function JobDetail({ job, profile, onOpenApply, onTakeTest, onAdd
   const unmet = bars.filter((bar) => !bar.met);
   const pay = payText(job);
   const chips = [kindText(job), job.workMode, pay, job.joiningMonth && `Joining: ${job.joiningMonth}`].filter(Boolean);
+  const match = matchParts(job);
   const facts = [
     ['Openings', job.openings],
     ['Experience', job.desiredExperience],
@@ -119,7 +120,7 @@ export default function JobDetail({ job, profile, onOpenApply, onTakeTest, onAdd
                 <span className="font-semibold">{company}</span>
               ))}
             {job.company?.verified && (
-              <span className="ml-1.5 inline-flex items-center gap-0.5 align-middle font-semibold text-[#0167F6]">
+              <span title="Verified company: AlignGrad checked this company’s registration documents." className="ml-1.5 inline-flex items-center gap-0.5 align-middle font-semibold text-[#0167F6]">
                 <BadgeCheck aria-hidden="true" className="size-4" /> Verified
               </span>
             )}
@@ -228,6 +229,32 @@ export default function JobDetail({ job, profile, onOpenApply, onTakeTest, onAdd
       </div>
 
       <div className="flex flex-col gap-2.5 px-5 pb-6 sm:px-6">
+        {match && (
+          <section aria-labelledby={`match-${job.id}`} className="flex flex-col gap-2.5 rounded-[14px] border border-[#E4DCFA] bg-[#FAF8FF] p-4">
+            <h3 id={`match-${job.id}`} className="m-0 text-[16px]">
+              <span className={`${HEADING_FONT} font-bold ${INK}`}>Why {job.recommendationScore}% match</span>
+            </h3>
+            <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
+              {match.parts.map((part) => (
+                <li key={part.key} className="flex flex-col gap-1">
+                  <span className="flex items-baseline justify-between gap-3">
+                    <span className={`font-semibold ${INK}`}>{part.label}</span>
+                    <span className="text-[14px] font-bold tabular-nums text-[#5B2AA6]">
+                      {part.points} / {part.max}
+                    </span>
+                  </span>
+                  <span aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-[#ECE6FB]">
+                    <span className="block h-full rounded-full bg-[#7B3FD0]" style={{ width: `${Math.round((part.points / part.max) * 100)}%` }} />
+                  </span>
+                  <span className={`text-[13.5px] ${MUTED}`}>{part.detail}</span>
+                </li>
+              ))}
+            </ul>
+            {match.coverage < 100 && (
+              <p className={`m-0 text-[13.5px] ${BODY}`}>Preferences and other signals count only as far as you have the job’s skills ({match.coverage}% of them), so adding or raising the missing skills lifts all three.</p>
+            )}
+          </section>
+        )}
         {job.description && (
           <>
             <SubHeading>About the job</SubHeading>
