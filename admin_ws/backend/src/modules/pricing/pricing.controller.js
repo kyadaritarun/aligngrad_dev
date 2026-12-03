@@ -1,16 +1,49 @@
 const database = require('../../config/database');
 
 // Packages (sheet case 18) and coupons (case 5) for the admin portal. Raw SQL on the tables the
-// main backend's migration 20261202190000_packages_coupons_limits created. Package codes, roles and
-// what "premium" means stay fixed here; admins change names, prices, credits and allowances.
+// main backend's migrations 20261202190000_packages_coupons_limits and 20261203120000_plan_durations
+// created. Admins add as many plans per role as they like, with a length in months (null = for
+// life / no end), and change names, prices, lengths, credits and allowances. A plan's code and role
+// stay fixed once made (orders refer to the code); taking a plan off sale is `active: false`.
+const crypto = require('crypto');
 
-const PACKAGE_COLUMNS = '"id", "code", "role", "label", "amount", "currency", "purchasable", "active", "premium", "jobCredits", "profileViews", "profileDownloads", "updatedAt"';
-const PACKAGE_FIELDS = ['label', 'amount', 'active', 'jobCredits', 'profileViews', 'profileDownloads'];
+const PACKAGE_COLUMNS = '"id", "code", "role", "label", "amount", "currency", "purchasable", "active", "premium", "durationMonths", "jobCredits", "profileViews", "profileDownloads", "createdAt", "updatedAt"';
+const PACKAGE_FIELDS = ['label', 'amount', 'active', 'durationMonths', 'jobCredits', 'profileViews', 'profileDownloads'];
+// What only recruiters' plans carry; a candidate plan buys Student Pro and nothing else.
+const RECRUITER_ONLY = ['jobCredits', 'profileViews', 'profileDownloads'];
+
+/** A new plan's code: STUDENT_3F9A1C or RECRUITER_7B20E4 (orders store it as planType). */
+const newPackageCode = (role) => `${role}_${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 
 exports.listPackages = async (req, res, next) => {
   try {
     const { rows } = await database.getDB().query(`SELECT ${PACKAGE_COLUMNS} FROM "Package" ORDER BY "role", "purchasable" DESC, "createdAt"`);
     res.json({ success: true, packages: rows });
+  } catch (err) {
+    next(err);
+  }
+};
+
+exports.createPackage = async (req, res, next) => {
+  try {
+    const body = req.body;
+    const recruiter = body.role === 'RECRUITER';
+    if (!recruiter && RECRUITER_ONLY.some((key) => body[key] !== undefined && body[key] !== null)) {
+      return res.status(400).json({ success: false, error: 'Candidate plans give Student Pro only: job credits, views and downloads are for recruiter plans.' });
+    }
+    const { rows } = await database.getDB().query(
+      `INSERT INTO "Package" ("code", "role", "label", "amount", "purchasable", "active", "premium", "durationMonths", "jobCredits", "profileViews", "profileDownloads")
+       VALUES ($1, $2, $3, $4, true, true, $5, $6, $7, $8, $9) RETURNING ${PACKAGE_COLUMNS}`,
+      [
+        newPackageCode(body.role), body.role, body.label, body.amount,
+        !recruiter, // candidates' plans give Student Pro
+        body.durationMonths ?? null,
+        recruiter ? body.jobCredits ?? null : null,
+        recruiter ? body.profileViews ?? null : null,
+        recruiter ? body.profileDownloads ?? null : null
+      ]
+    );
+    res.status(201).json({ success: true, package: rows[0] });
   } catch (err) {
     next(err);
   }
@@ -29,6 +62,12 @@ exports.updatePackage = async (req, res, next) => {
     }
     if (!pkg.purchasable && body.jobCredits !== undefined) {
       return res.status(400).json({ success: false, error: 'Job credits on the free plan come from the company account, not from here.' });
+    }
+    if (!pkg.purchasable && body.durationMonths !== undefined && body.durationMonths !== null) {
+      return res.status(400).json({ success: false, error: 'The free plan has no end date.' });
+    }
+    if (pkg.role === 'STUDENT' && RECRUITER_ONLY.some((key) => body[key] !== undefined && body[key] !== null)) {
+      return res.status(400).json({ success: false, error: 'Candidate plans give Student Pro only: job credits, views and downloads are for recruiter plans.' });
     }
     const fields = PACKAGE_FIELDS.filter((key) => body[key] !== undefined);
     if (fields.length === 0) return res.json({ success: true, package: pkg });

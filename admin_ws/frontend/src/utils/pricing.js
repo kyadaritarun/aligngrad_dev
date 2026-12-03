@@ -29,6 +29,25 @@ export function parseAllowance(text) {
   return { value: Number(trimmed) };
 }
 
+/**
+ * A plan length the admin typed, in months: '' means for life / no end (null), otherwise a whole
+ * number from 1 to 120. Returns { value } or { error }.
+ */
+export function parseMonths(text) {
+  const trimmed = String(text ?? '').trim();
+  if (trimmed === '') return { value: null };
+  if (!/^\d+$/.test(trimmed) || Number(trimmed) < 1 || Number(trimmed) > 120) {
+    return { error: 'Enter the months as a whole number from 1 to 120, or leave it empty for no end.' };
+  }
+  return { value: Number(trimmed) };
+}
+
+/** "1 month", "6 months", or for null "For life" (candidates) / "No end date" (recruiters). */
+export function lengthText(months, role) {
+  if (months === null || months === undefined) return role === 'STUDENT' ? 'For life' : 'No end date';
+  return months === 1 ? '1 month' : `${months} months`;
+}
+
 /** "Unlimited" for null, else the number. */
 export const allowanceText = (value) => (value === null || value === undefined ? 'Unlimited' : String(value));
 

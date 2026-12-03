@@ -358,7 +358,7 @@ export default function StudentLayout({ user, token, activeTab, setActiveTab, ta
       if (!res.ok) {
         return { ok: false, error: body.error || 'Your changes couldn’t be saved. Please try again.' };
       }
-      applyProfile({ ...body, plan: profile?.plan });
+      applyProfile({ ...body, plan: profile?.plan, planExpiresAt: profile?.planExpiresAt ?? null });
       refreshJobs().catch((err) => console.error('[profile] Could not refresh job matches:', err));
       return { ok: true };
     } catch (err) {

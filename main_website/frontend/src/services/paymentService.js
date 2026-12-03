@@ -60,6 +60,7 @@ export function openRazorpayCheckout({
   token,
   order,
   planType,
+  label = '', // the plan's name, for plans admins added
   user = {},
   onSuccess,
   onFailure,
@@ -81,7 +82,7 @@ export function openRazorpayCheckout({
     amount: order.amount,
     currency: order.currency || 'INR',
     name: 'AlignGrade',
-    description: planTitles[planType] || 'Plan Subscription',
+    description: planTitles[planType] || (label ? `AlignGrade — ${label}` : 'AlignGrade plan'),
     order_id: order.orderId,
     prefill: {
       name: user.name || '',

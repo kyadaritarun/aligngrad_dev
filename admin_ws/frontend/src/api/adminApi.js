@@ -113,6 +113,7 @@ export const adminApi = {
 
   // Packages (sheet case 18) and coupons (case 5). Money in paise; null allowances are unlimited.
   getPackages: () => getJson('/pricing/packages'),
+  createPackage: (plan) => postJson('/pricing/packages', plan),
   updatePackage: (code, changes) => patchJson(`/pricing/packages/${encodeURIComponent(code)}`, changes),
   getCoupons: () => getJson('/pricing/coupons'),
   createCoupon: (coupon) => postJson('/pricing/coupons', coupon),

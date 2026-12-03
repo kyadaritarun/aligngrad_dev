@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { X, ShieldCheck, Check, Sparkles, Lock, AlertCircle, ArrowRight, TicketPercent } from 'lucide-react';
 import { checkCoupon, createPaymentOrder, getPaymentPlanStatus, openRazorpayCheckout } from '../services/paymentService';
-import { formatInr } from '../utils/format';
+import { formatInr, planLengthText } from '../utils/format';
 
 export default function PaymentModal({
   isOpen,
@@ -48,6 +48,8 @@ export default function PaymentModal({
   const fullPrice = current?.amount != null ? formatInr(current.amount) : '';
   const packPrice = coupon ? formatInr(coupon.finalAmount) : fullPrice || 'Loading price…';
   const packCredits = current?.jobCredits ?? null;
+  // How long a recruiter plan's views and downloads last ('' when it has no end date).
+  const recruiterLength = current?.durationMonths ? planLengthText(current.durationMonths, 'RECRUITER') : '';
 
   const applyCoupon = async (event) => {
     event.preventDefault();
@@ -81,13 +83,15 @@ export default function PaymentModal({
         ]
       }
     : {
-        title: packCredits ? `Recruiter ${packCredits}-Job Pack` : current?.label || 'Recruiter pack',
+        title: current?.label || (packCredits ? `Recruiter ${packCredits}-Job Pack` : 'Recruiter plan'),
         subtitle: 'Scale Your Hiring Pipeline with Verified Talent',
-        badge: packCredits ? `${packCredits} Jobs + ${packCredits} Gigs • ${packPrice} Pack` : `${packPrice} Pack`,
+        badge: packCredits ? `${packCredits} Jobs + ${packCredits} Gigs • ${packPrice}` : packPrice,
         price: packPrice,
-        billingLabel: packCredits ? `${packCredits} Job Posts + ${packCredits} Gig Posts • Repeatable Quota` : 'Repeatable pack',
+        billingLabel: recruiterLength ? `${recruiterLength} • Buy again any time` : 'One-time payment • Buy again any time',
         features: [
-          packCredits ? `Publish up to ${packCredits} more job openings and ${packCredits} more gigs.` : 'Publish more job openings and gigs.',
+          ...(packCredits ? [`Publish up to ${packCredits} more job openings and ${packCredits} more gigs (credits stay until you use them).`] : []),
+          ...(current?.profileViews != null ? [`Open ${current.profileViews} more full candidate profiles${recruiterLength ? ` for ${recruiterLength}` : ''}.`] : []),
+          ...(current?.profileDownloads != null ? [`Download ${current.profileDownloads} more candidates or resumes${recruiterLength ? ` for ${recruiterLength}` : ''}.`] : []),
           'Define required skills and minimum proficiency levels for each role.',
           'Discover candidates whose verified skills align with your requirements.',
           'Review candidate profiles, skill ratings, and assessment results.',
@@ -109,6 +113,7 @@ export default function PaymentModal({
         token,
         order,
         planType: orderPlanType,
+        label: current?.label || '',
         user,
         onSuccess: (res) => {
           setLoading(false);
@@ -268,7 +273,7 @@ export default function PaymentModal({
               </div>
               <div className="flex items-center justify-between text-on-surface">
                 <span className="text-on-surface-variant">Billing Type</span>
-                <span className="font-sans font-medium">{isStudent ? 'One-time Lifetime' : `Pay-per-pack (${packCredits} jobs + ${packCredits} gigs)`}</span>
+                <span className="font-sans font-medium">{isStudent ? 'One-time Lifetime' : recruiterLength ? `One-time · lasts ${recruiterLength}` : packCredits ? `Pay-per-pack (${packCredits} jobs + ${packCredits} gigs)` : 'One-time'}</span>
               </div>
               <div className="flex items-center justify-between text-on-surface">
                 <span className="text-on-surface-variant">Taxes & Platform Fees</span>

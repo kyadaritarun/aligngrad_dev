@@ -20,6 +20,7 @@ const questionRepo = require('../../services/questionBank/repositories/questionR
 const assessmentRepo = require('../../services/questionBank/repositories/assessmentRepository');
 const { selectQuestions } = require('../../services/questionBank/selection');
 const { scoreAnswers, passMark, countUnanswered } = require('../../services/questionBank/scoring');
+const { premiumState } = require('../payments/plans');
 
 // A candidate must fill every General-tab field before applying to jobs or taking skill
 // tests, and upload an intro video before applying (`needsVideo`). The rest of the portal
@@ -78,12 +79,14 @@ exports.getProfile = async (req, res) => {
     }
     const user = await prisma.user.findUnique({
       where: { id: req.user.id },
-      select: { plan: true }
+      select: { plan: true, planExpiresAt: true }
     });
+    const pro = premiumState(user); // a timed Student Pro plan counts only until it ends
     res.json({
       ...withSkillLock(profile),
       badges: profileBadges(profile, await getQuizSkills(), { hired: (await hiredProfileIds(prisma, [profile.id])).has(profile.id) }),
-      plan: user?.plan || 'FREE'
+      plan: pro.premium ? 'PREMIUM' : 'FREE',
+      planExpiresAt: pro.expiresAt
     });
   } catch (err) {
     console.error(err);

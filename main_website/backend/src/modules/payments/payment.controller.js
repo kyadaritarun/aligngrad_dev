@@ -2,7 +2,7 @@ const crypto = require('crypto');
 const Razorpay = require('razorpay');
 const { prisma } = require('../../infrastructure/database');
 const env = require('../../config/env');
-const { getPackage, grantsOf, listPackages, offerForRole, offersForRole } = require('./plans');
+const { getPackage, grantsOf, listPackages, offerForRole, offersForRole, addMonths, premiumState, premiumAfterPurchase } = require('./plans');
 const { priceWithCoupon } = require('./coupons');
 const { companyAllowance } = require('../recruiters/profileAllowance');
 
@@ -39,6 +39,21 @@ async function buildQuotaInfo(userId) {
     remainingJobs: Math.max(0, quota - totalJobs),
     canPostJob: (quota - totalJobs) > 0
   };
+}
+
+/** A recruiter's paid plans that still count now: [{ label, paidAt, validUntil }], newest first. */
+async function currentPlans(userId, now = new Date()) {
+  const [orders, packages] = await Promise.all([
+    prisma.paymentTransaction.findMany({ where: { userId, status: 'PAID' }, orderBy: { createdAt: 'desc' } }),
+    listPackages()
+  ]);
+  return orders
+    .filter((order) => !order.validUntil || new Date(order.validUntil) > now)
+    .map((order) => ({
+      label: packages.find((pkg) => pkg.code === order.planType)?.label || order.planType,
+      paidAt: order.paidAt || order.updatedAt,
+      validUntil: order.validUntil || null
+    }));
 }
 
 async function recruiterAllowance(userId) {
@@ -82,6 +97,13 @@ exports.createOrder = async (req, res) => {
     }
     if (plan.role !== req.user.role) {
       return res.status(403).json({ error: 'This plan is not available for your account type.' });
+    }
+    if (plan.premium && req.user.role === 'STUDENT') {
+      const buyer = await prisma.user.findUnique({ where: { id: req.user.id }, select: { plan: true, planExpiresAt: true } });
+      const state = premiumState(buyer);
+      if (state.premium && !state.expiresAt) {
+        return res.status(409).json({ error: 'You already have Student Pro for life.' });
+      }
     }
     if (plan.jobCredits) {
       const company = await prisma.company.findUnique({ where: { userId: req.user.id } });
@@ -188,17 +210,21 @@ exports.verifyPayment = async (req, res) => {
 
     let granted = false;
     if (transaction.status === 'CREATED') {
+      const now = new Date();
       granted = await prisma.$transaction(async (tx) => {
         const claimed = await tx.paymentTransaction.updateMany({
           where: { orderId, userId: req.user.id, status: 'CREATED' },
-          data: { paymentId, signature, status: 'PAID' }
+          // A plan with a length ends that many months after payment (null = no end).
+          data: { paymentId, signature, status: 'PAID', paidAt: now, validUntil: grants.durationMonths ? addMonths(now, grants.durationMonths) : null }
         });
         if (claimed.count !== 1) return false; // a concurrent request got here first
 
         if (grants.premium) {
+          // Time is added to any Pro time left; a lifetime plan stays for life.
+          const buyer = await tx.user.findUnique({ where: { id: req.user.id }, select: { plan: true, planExpiresAt: true } });
           await tx.user.update({
             where: { id: req.user.id },
-            data: { plan: 'PREMIUM', planPurchasedAt: new Date() }
+            data: { ...premiumAfterPurchase(buyer, grants.durationMonths, now), planPurchasedAt: now }
           });
         }
         if (grants.jobCredits) {
@@ -227,11 +253,14 @@ exports.verifyPayment = async (req, res) => {
       }
     }
 
+    const account = await prisma.user.findUnique({ where: { id: req.user.id }, select: { plan: true, planExpiresAt: true } });
+    const state = premiumState(account);
     return res.json({
       success: true,
       alreadyProcessed: !granted,
       message: granted ? 'Payment verified and plan upgraded successfully!' : 'This payment was already verified.',
-      plan: 'PREMIUM',
+      plan: state.premium ? 'PREMIUM' : 'FREE',
+      planExpiresAt: state.expiresAt,
       quotaInfo: grants.jobCredits ? await buildQuotaInfo(req.user.id) : null
     });
   } catch (err) {
@@ -248,18 +277,23 @@ exports.getPlanStatus = async (req, res) => {
   try {
     const user = await prisma.user.findUnique({
       where: { id: req.user.id },
-      select: { id: true, email: true, role: true, plan: true, planPurchasedAt: true }
+      select: { id: true, email: true, role: true, plan: true, planPurchasedAt: true, planExpiresAt: true }
     });
 
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
     }
 
+    // A timed Student Pro plan counts only until its end date.
+    const state = premiumState(user);
     return res.json({
-      plan: user.plan || 'FREE',
+      plan: state.premium ? 'PREMIUM' : 'FREE',
       planPurchasedAt: user.planPurchasedAt,
-      isPremium: (user.plan === 'PREMIUM'),
+      planExpiresAt: state.expiresAt, // null = for life (or not premium)
+      isPremium: state.premium,
       role: user.role,
+      // Recruiters: the plans bought that still count now, with when each ends (null = no end).
+      currentPlans: user.role === 'RECRUITER' ? await currentPlans(user.id) : null,
       offer: await offerForRole(user.role),
       offers: await offersForRole(user.role),
       quotaInfo: user.role === 'RECRUITER' ? await buildQuotaInfo(user.id) : null,

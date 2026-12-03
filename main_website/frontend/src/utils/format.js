@@ -20,6 +20,15 @@ export function formatShortDate(value) {
   return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
 }
 
+/**
+ * How long a plan lasts (Package.durationMonths): "1 month", "6 months", or for none "For life"
+ * (candidate plans) / "No end date" (recruiter plans).
+ */
+export function planLengthText(months, role = 'STUDENT') {
+  if (months === null || months === undefined) return role === 'STUDENT' ? 'For life' : 'No end date';
+  return months === 1 ? '1 month' : `${months} months`;
+}
+
 /** "31 Oct 2026"; '' for a missing date. */
 export function formatLongDate(value) {
   const date = toDate(value);

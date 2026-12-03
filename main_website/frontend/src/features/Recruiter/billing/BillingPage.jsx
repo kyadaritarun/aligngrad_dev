@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import PaymentModal from '../../../components/PaymentModal';
-import { formatInr, formatLongDate, formatShortDate } from '../../../utils/format';
+import { formatInr, formatLongDate, formatShortDate, planLengthText } from '../../../utils/format';
 import { ACCOUNT_PAGE, CARD, MUTED, PAGE_TITLE, PRIMARY_BUTTON, SECONDARY_BUTTON } from '../components/accountStyles';
 import useBilling from './useBilling';
 
@@ -33,7 +33,7 @@ function CreditMeter({ used, total }) {
  * Profile views and downloads (sheet case 16): full profiles of candidates who didn't apply, and
  * candidates downloaded for Excel. The free plan plus every pack bought; set by AlignGrad admins.
  */
-function AllowanceCard({ allowance }) {
+function AllowanceCard({ allowance, plans }) {
   const line = (label, { used, limit }) => (
     <div className="flex items-baseline justify-between gap-3">
       <span className="font-medium">{label}</span>
@@ -48,6 +48,17 @@ function AllowanceCard({ allowance }) {
       {line('Profiles opened', allowance.profileViews)}
       {line('Profiles and resumes downloaded', allowance.profileDownloads)}
       <span className={`text-[13px] ${MUTED}`}>Profiles of your own applicants don’t count. Opening or downloading the same candidate again is free.</span>
+      {plans.length > 0 && (
+        <div className="flex flex-col gap-1.5 border-t border-[#EEF0F3] pt-3">
+          <span className="font-semibold">Your plans</span>
+          {plans.map((plan, index) => (
+            <div key={`${plan.label}-${index}`} className="flex items-baseline justify-between gap-3">
+              <span className="min-w-0 truncate">{plan.label}</span>
+              <span className={`shrink-0 ${MUTED}`}>{plan.validUntil ? `until ${formatLongDate(plan.validUntil)}` : 'no end date'}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </section>
   );
 }
@@ -79,30 +90,51 @@ function CreditsCard({ quota, jobs }) {
   );
 }
 
-function BuyCard({ offer, onBuy }) {
-  if (!offer?.amount || !offer?.jobCredits) {
+/** What one plan gives, as short lines: credits, views, downloads and how long it lasts. */
+function planLines(offer) {
+  const lines = [];
+  if (offer.jobCredits > 0) lines.push(`${offer.jobCredits} job posts and ${offer.jobCredits} gigs (credits stay until used)`);
+  lines.push(offer.profileViews === null ? 'Unlimited profile views' : `${offer.profileViews} profile views`);
+  lines.push(offer.profileDownloads === null ? 'Unlimited downloads' : `${offer.profileDownloads} downloads (Excel + resumes)`);
+  lines.push(offer.durationMonths ? `Views and downloads last ${planLengthText(offer.durationMonths, 'RECRUITER')}` : 'No end date');
+  return lines;
+}
+
+/** Every plan AlignGrad has on sale for recruiters (set by admins), cheapest first, each with its own Buy button. */
+function PlansCard({ offers, onBuy }) {
+  if (offers.length === 0) {
     return (
       <section aria-labelledby="buy-title" role="alert" className={`${CARD} flex min-w-0 flex-col gap-2 p-6`}>
         <h2 id="buy-title" className={CARD_HEADING}>
           <span className="font-semibold">Buy more</span>
         </h2>
-        <span className="text-[#B91C1C]">Job credit packs are not available for this account right now.</span>
+        <span className="text-[#B91C1C]">No plans are on sale for this account right now.</span>
       </section>
     );
   }
   return (
     <section aria-labelledby="buy-title" className="flex min-w-0 flex-col gap-3.5 rounded-[12px] border-2 border-[#0F7A55] bg-white p-[23px]">
       <h2 id="buy-title" className={CARD_HEADING}>
-        <span className="font-semibold">Buy more</span>
+        <span className="font-semibold">Plans</span>
       </h2>
-      <div className="flex flex-wrap items-baseline gap-2.5">
-        <span className="text-[32px] font-bold leading-none">{formatInr(offer.amount)}</span>
-        <span className={MUTED}>for {offer.jobCredits} job posts and {offer.jobCredits} gigs</span>
-      </div>
-      <span className={MUTED}>{formatInr(offer.amount / offer.jobCredits)} per job post</span>
-      <button type="button" onClick={onBuy} className={`${PRIMARY_BUTTON} h-11 px-4`}>
-        Buy {offer.jobCredits} job credits
-      </button>
+      <ul className="m-0 flex list-none flex-col gap-3 p-0">
+        {offers.map((offer) => (
+          <li key={offer.planType} className="flex flex-col gap-2 rounded-[10px] border border-[#E4E6EA] p-3.5">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <span className="font-semibold">{offer.label}</span>
+              <span className="text-[22px] font-bold leading-none">{formatInr(offer.amount)}</span>
+            </div>
+            <ul className={`m-0 flex list-none flex-col gap-0.5 p-0 text-[13.5px] ${MUTED}`}>
+              {planLines(offer).map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+            <button type="button" onClick={() => onBuy(offer)} className={`${PRIMARY_BUTTON} h-10 self-start px-4`}>
+              Buy {offer.label}
+            </button>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
@@ -154,18 +186,18 @@ function PaymentsCard({ payments }) {
 
 /**
  * Plan & billing (design: design/Plan & billing — job credits-html). Credits, the
- * pack price and payments all come from the server; jobs come from the layout's
+ * plans on sale (admins add them, each with its length) and payments all come from the server; jobs come from the layout's
  * GET /recruiter/jobs. Purchases go through the existing Razorpay PaymentModal.
  */
 export default function BillingPage({ token, user, jobs, setAlertConfig, onRefresh }) {
   const { loading, error, status, payments, reload } = useBilling(token);
-  const [paymentOpen, setPaymentOpen] = useState(false);
+  const [buying, setBuying] = useState(null); // the plan whose checkout is open
   const notify = (message, type = 'info') => setAlertConfig({ message, type });
 
   const quotaJobs = (Array.isArray(jobs) ? jobs : [])
     .filter(isQuotaJob)
     .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
-  const offer = status?.offer;
+  const offers = Array.isArray(status?.offers) ? status.offers : [];
 
   return (
     <div className={ACCOUNT_PAGE}>
@@ -174,7 +206,7 @@ export default function BillingPage({ token, user, jobs, setAlertConfig, onRefre
           <h1 className={PAGE_TITLE}>
             <span className="font-bold">Plan &amp; billing</span>
           </h1>
-          <p className={`m-0 text-[15px] ${MUTED}`}>Each job you publish uses one job credit.</p>
+          <p className={`m-0 text-[15px] ${MUTED}`}>Each job you publish uses one job credit. Plans add credits, profile views and downloads.</p>
         </header>
 
         {error ? (
@@ -198,24 +230,31 @@ export default function BillingPage({ token, user, jobs, setAlertConfig, onRefre
           <>
             <div className="grid grid-cols-[repeat(auto-fit,minmax(min(320px,100%),1fr))] gap-5">
               <CreditsCard quota={status.quotaInfo} jobs={quotaJobs} />
-              <BuyCard offer={offer} onBuy={() => setPaymentOpen(true)} />
-              {status.profileAllowance && <AllowanceCard allowance={status.profileAllowance} />}
+              <PlansCard offers={offers} onBuy={setBuying} />
+              {status.profileAllowance && <AllowanceCard allowance={status.profileAllowance} plans={status.currentPlans || []} />}
             </div>
             <PaymentsCard payments={payments} />
           </>
         )}
       </div>
 
-      {offer?.jobCredits > 0 && (
+      {buying && (
         <PaymentModal
-          isOpen={paymentOpen}
-          onClose={() => setPaymentOpen(false)}
-          planType={offer.planType}
-          offer={offer}
+          isOpen
+          onClose={() => setBuying(null)}
+          planType={buying.planType}
+          offer={buying}
           token={token}
           user={user}
           onSuccess={(result) => {
-            notify(result?.alreadyProcessed ? 'This payment was already added to your account.' : `${offer.jobCredits} job credits added.`, 'success');
+            notify(
+              result?.alreadyProcessed
+                ? 'This payment was already added to your account.'
+                : buying.jobCredits > 0
+                  ? `${buying.label}: ${buying.jobCredits} job credits added.`
+                  : `${buying.label} is active.`,
+              'success'
+            );
             reload();
             onRefresh({ silent: true });
           }}

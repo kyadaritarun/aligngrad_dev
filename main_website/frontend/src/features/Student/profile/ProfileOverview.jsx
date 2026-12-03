@@ -7,6 +7,7 @@ import SectionBar from './SectionBar';
 import { Spinner } from './ui';
 import ProfileBadges from '../../../components/ProfileBadges';
 import ShareProfileCard from './ShareProfileCard';
+import { formatLongDate } from '../../../utils/format';
 
 // What each missing item from getProfileCompletionDetails asks the candidate to do.
 const TODO = {
@@ -644,7 +645,9 @@ export default function ProfileOverview({ data, sectionItems, scrollTarget, comp
                 </span>
                 <span className="flex flex-col">
                   <span className={`font-bold ${INK}`}>Plan: {isPremium ? 'Student Pro' : 'Free'}</span>
-                  <span className={MUTED}>{isPremium ? 'Every job and gig is open to you' : 'See what Student Pro adds'}</span>
+                  <span className={MUTED}>
+                    {!isPremium ? 'See what Student Pro adds' : data?.planExpiresAt ? `Every job and gig is open to you until ${formatLongDate(data.planExpiresAt)}` : 'Every job and gig is open to you'}
+                  </span>
                 </span>
               </span>
               <button type="button" onClick={() => onAction('pro')} className={`${isPremium ? SECONDARY : PRIMARY} ${SMALL} shrink-0`}>

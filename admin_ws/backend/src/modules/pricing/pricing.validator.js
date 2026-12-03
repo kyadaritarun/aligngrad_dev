@@ -9,12 +9,28 @@ const allowance = z.number().int().min(0).max(1000000).nullable().optional();
 
 const packageCodeParams = z.object({ code: z.string().regex(/^[A-Z0-9_]{2,40}$/, 'Invalid package code') });
 
+// How long a plan lasts, in whole months (up to 10 years); null = for life / no end.
+const durationMonths = z.number().int().min(1, 'At least 1 month, or empty for no end').max(120).nullable().optional();
+
+const createPackageSchema = {
+  body: z.object({
+    role: z.enum(['STUDENT', 'RECRUITER']),
+    label: z.string().trim().min(1, 'Give the plan a name').max(60),
+    amount: z.number().int().min(100, 'A plan costs at least ₹1').max(100000000), // paise
+    durationMonths,
+    jobCredits: allowance,
+    profileViews: allowance,
+    profileDownloads: allowance
+  }).strict()
+};
+
 const updatePackageSchema = {
   params: packageCodeParams,
   body: z.object({
     label: z.string().trim().min(1, 'Give the package a name').max(60).optional(),
     amount: z.number().int().min(0).max(100000000).optional(), // paise
     active: z.boolean().optional(),
+    durationMonths,
     jobCredits: allowance,
     profileViews: allowance,
     profileDownloads: allowance
@@ -49,4 +65,4 @@ const updateCouponSchema = {
   body: z.object(couponFields).strict()
 };
 
-module.exports = { updatePackageSchema, createCouponSchema, updateCouponSchema };
+module.exports = { createPackageSchema, updatePackageSchema, createCouponSchema, updateCouponSchema };
