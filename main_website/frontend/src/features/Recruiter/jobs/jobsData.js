@@ -145,6 +145,34 @@ export function matchScore(job, student) {
   return Math.round((total / bars.length) * 100);
 }
 
+/**
+ * The match score skill by skill, for "Why N% match" in the candidate drawer (same rule as
+ * matchScore): every bar counts equally, a skill at or above its bar earns its full share and one
+ * below earns score ÷ bar of it. Returns { score, rows } or null when the job has no bars.
+ * rows: [{ skillName, bar, score, verified, onProfile, reached (0–100), points, maxPoints }].
+ */
+export function matchBreakdown(job, student) {
+  const bars = Array.isArray(job?.requirements) ? job.requirements.filter((req) => req && req.skillName && req.minRating > 0) : [];
+  if (!student || bars.length === 0) return null;
+  const share = 100 / bars.length;
+  const rows = bars.map((req) => {
+    const skill = findSkill(student, req.skillName);
+    const score = effectiveScore(skill);
+    const reached = Math.min(1, score / req.minRating);
+    return {
+      skillName: req.skillName,
+      bar: req.minRating,
+      score,
+      verified: Boolean(skill && skill.verifiedRating > 0),
+      onProfile: Boolean(skill),
+      reached: Math.round(reached * 100),
+      points: Math.round(reached * share * 10) / 10,
+      maxPoints: Math.round(share * 10) / 10
+    };
+  });
+  return { score: matchScore(job, student), rows };
+}
+
 /** Colour band for a match score: 80+, 60–79, 40–59, below 40. */
 export function matchBand(score) {
   if (score == null) return 'none';

@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Loader2, Video, X } from 'lucide-react';
 import ResumePdfTemplate from '../../../components/ResumePdfTemplate';
-import { openPendingResumeTab, openResumePdfInNewTab } from '../../../services/resumePdf';
+import { openResumePdfInNewTab } from '../../../services/resumePdf';
+import { openCandidateResume } from '../components/openCandidateResume';
 import { recordViewedCandidate } from '../../../utils/recentCandidateViews';
 import { apiFetch, userMessage } from '../../../services/apiClient';
 import { ACCOUNT_PAGE, CARD, MUTED, PAGE_TITLE, SECONDARY_BUTTON } from '../components/accountStyles';
-import { candidateId, comparableJobs, externalResumeUrl } from './candidateData';
+import { candidateId, comparableJobs } from './candidateData';
 import useCandidateFilters from './useCandidateFilters';
 import { useCandidateFacets, useCandidateProfiles, useCandidateSearch } from './useCandidates';
 import CandidateProfileDrawer from '../components/CandidateProfileDrawer';
+import { showCreditsOver } from '../components/credits';
 import FiltersCard from './components/FiltersCard';
 import CandidateCard from './components/CandidateCard';
 import CandidateDossier from './components/CandidateDossier';
@@ -121,33 +123,32 @@ export default function CandidatesPage({ jobs, token, setAlertConfig }) {
     recordViewedCandidate(cand);
   };
 
-  // Drive/Docs/Dropbox links open directly; otherwise the standard resume is built from the full
-  // profile. The tab opens on the click itself (pop-up blockers), then the profile loads.
+  // The resume goes through the server, which counts it against the plan's downloads. Their own
+  // Drive/Docs/Dropbox link opens as it is; otherwise the resume is built from the full profile.
   const openResume = async (event, cand) => {
     event?.stopPropagation?.();
-    const external = externalResumeUrl(cand);
-    if (external) {
-      window.open(external, '_blank', 'noopener,noreferrer');
+    if (cand.resumeLocked) {
+      showCreditsOver(cand.profileLocked ? 'views' : 'downloads');
       return;
     }
     const id = candidateId(cand);
-    const tab = openPendingResumeTab(`${cand.name || 'Candidate'}_Resume`);
     setGeneratingId(id);
-    try {
-      const full = await loadProfile(id);
-      setResumeCandidate(full);
-      await nextFrame();
-      const element = document.getElementById(`candidates-page-resume-${id}`);
-      if (!element) throw new Error('The resume layout was not ready.');
-      await openResumePdfInNewTab(element, `${cand.name || 'Candidate'}_Resume`, tab);
-    } catch (err) {
-      if (tab && !tab.closed) tab.close();
-      console.error('[resume] Could not open the resume PDF:', err);
-      setAlertConfig({ message: 'Couldn’t open the resume. Allow pop-ups for AlignGrad and try again.', type: 'error' });
-    } finally {
-      setGeneratingId(null);
-      setResumeCandidate(null);
-    }
+    const result = await openCandidateResume({
+      token,
+      candidateId: id,
+      name: cand.name,
+      buildPdf: async (tab) => {
+        const full = await loadProfile(id);
+        setResumeCandidate(full);
+        await nextFrame();
+        const element = document.getElementById(`candidates-page-resume-${id}`);
+        if (!element) throw new Error('The resume layout was not ready.');
+        await openResumePdfInNewTab(element, `${cand.name || 'Candidate'}_Resume`, tab);
+      }
+    });
+    if (!result.ok && result.error) setAlertConfig({ message: result.error, type: 'error' });
+    setGeneratingId(null);
+    setResumeCandidate(null);
   };
 
   const viewProfile = () => {

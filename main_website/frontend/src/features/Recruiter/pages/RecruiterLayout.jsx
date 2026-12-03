@@ -13,6 +13,7 @@ import RecruiterSidebar from '../components/RecruiterSidebar';
 import { lazyPage } from '../../../app/lazyPage';
 import { PageLoader } from '../../../components/PageLoader';
 import { BRAND_GRADIENT_X } from '../components/accountStyles';
+import { CreditsToast } from '../components/CreditsNotice';
 
 // Each tab loads the first time it's opened.
 const DashboardPage = lazyPage(() => import('../dashboard/DashboardPage'));
@@ -455,6 +456,9 @@ export default function RecruiterLayout({ user, token, activeTab, tabParam, setA
           </div>
         )}
       </main>
+
+      {/* "Your credits are over" pop-up, from any page (components/credits.js). */}
+      <CreditsToast />
 
       {/* Top-Right Sliding Toast Notification */}
       {alertConfig && (

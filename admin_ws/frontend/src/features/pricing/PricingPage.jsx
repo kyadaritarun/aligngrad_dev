@@ -55,7 +55,7 @@ export default function PricingPage() {
       ) : packages ? (
         <div className="flex flex-col gap-4">
           <Panel>
-            <PanelHeader title="Packages" subtitle="Leave an allowance empty for unlimited. The free plan is what every recruiter gets without paying." />
+            <PanelHeader title="Packages" subtitle="Leave an allowance empty for unlimited; set the free plan to 0 to make recruiters pay before opening profiles or resumes. A recruiter's own applicants never count." />
             <div className="overflow-x-auto">
               <table className="w-full min-w-[920px] text-left text-sm">
                 <thead className="text-xs uppercase tracking-wide text-muted">
@@ -65,7 +65,7 @@ export default function PricingPage() {
                     <th className={cell}>Price (₹)</th>
                     <th className={cell}>Job + gig credits</th>
                     <th className={cell}>Profile views</th>
-                    <th className={cell}>Profile downloads</th>
+                    <th className={cell}>Downloads (Excel + resumes)</th>
                     <th className={cell}>On sale</th>
                     <th className={cell} />
                   </tr>

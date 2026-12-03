@@ -10,6 +10,7 @@ import { ContactToggle } from '../../components/ContactReveal';
 import { useContactReveal } from '../../components/useContactReveal';
 import ProfileBadges from '../../../../components/ProfileBadges';
 import { lastActiveText } from '../../../../utils/format';
+import { LockedProfileNotice } from '../../components/CreditsNotice';
 
 const SOCIAL = [
   ['linkedin', 'showLinkedin', 'LinkedIn', LinkIcon],
@@ -132,7 +133,10 @@ function JobBars({ job, comparison }) {
   );
 }
 
-/** Right-hand panel: everything the old dossier showed, in the new theme. */
+/**
+ * Right-hand panel: everything the old dossier showed, in the new theme. A `limited` profile (the
+ * plan's profile views are used up) shows its top half and a "Read More" to Plan & billing.
+ */
 export default function CandidateDossier({ cand, job, token, onViewProfile, onPlayProjectVideo }) {
   // Phone and email arrive masked; the eye shows them and the server records each look.
   const contact = useContactReveal(cand, { token, jobId: job?.id });
@@ -167,10 +171,12 @@ export default function CandidateDossier({ cand, job, token, onViewProfile, onPl
             <ProfileBadges badges={cand.badges} className="mt-1" />
           </div>
         </div>
-        <button type="button" onClick={onViewProfile} className={`${SECONDARY_BUTTON} h-11 px-4`}>
-          <Eye className="size-4" aria-hidden="true" />
-          View profile
-        </button>
+        {!cand.limited && (
+          <button type="button" onClick={onViewProfile} className={`${SECONDARY_BUTTON} h-11 px-4`}>
+            <Eye className="size-4" aria-hidden="true" />
+            View profile
+          </button>
+        )}
       </div>
 
       {job && cand.comparison && <JobBars job={job} comparison={cand.comparison} />}
@@ -193,13 +199,16 @@ export default function CandidateDossier({ cand, job, token, onViewProfile, onPl
         )}
       </div>
 
-      <div className="flex flex-col gap-2">
-        <button type="button" onClick={onViewProfile} className={`${PRIMARY_BUTTON} h-11 w-full`}>
-          View profile
-        </button>
-        <span className={`text-[13px] ${MUTED}`}>Opens the full profile, where you can also download the resume.</span>
-      </div>
+      {!cand.limited && (
+        <div className="flex flex-col gap-2">
+          <button type="button" onClick={onViewProfile} className={`${PRIMARY_BUTTON} h-11 w-full`}>
+            View profile
+          </button>
+          <span className={`text-[13px] ${MUTED}`}>Opens the full profile, where you can also download the resume.</span>
+        </div>
+      )}
 
+      {!cand.limited && (
       <Section title="Contact details" icon={User}>
         <div className="flex flex-col gap-1.5">
           {contact.canReveal && <ContactToggle contact={contact} name={cand.name || 'the candidate'} className="self-start -ml-2" />}
@@ -219,6 +228,7 @@ export default function CandidateDossier({ cand, job, token, onViewProfile, onPl
           {!contact.email && !contact.phone && <span className={MUTED}>Contact details show once the candidate applies to one of your jobs.</span>}
         </div>
       </Section>
+      )}
 
       {cand.introVideoUrl && (
         <Section title="Video introduction" icon={Video}>
@@ -364,6 +374,8 @@ export default function CandidateDossier({ cand, job, token, onViewProfile, onPl
         </Section>
       )}
 
+      {/* The plan's profile views are used up: this is the top half of the profile (server limitedProfile). */}
+      {cand.limited && <LockedProfileNotice />}
     </section>
   );
 }

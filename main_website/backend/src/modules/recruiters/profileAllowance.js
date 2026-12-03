@@ -49,4 +49,35 @@ async function useProfileDownloads(prisma, company, profileIds) {
   return { ok: true, newCount: fresh.length };
 }
 
-module.exports = { companyAllowance, useProfileView, useProfileDownloads };
+const usedUp = (part) => part.limit !== null && part.used >= part.limit;
+
+/**
+ * Which of `candidates` ({ id, userId }) the company can no longer open in full or download,
+ * because that part of its allowance is used up: { profiles: Set, resumes: Set } of profile ids.
+ * Candidates it opened or downloaded before stay open. `loadIsFree` (async, called only when
+ * something is used up) gives a check for the company's own candidates, which are always free.
+ */
+async function lockedCandidates(prisma, company, candidates, loadIsFree) {
+  const locked = { profiles: new Set(), resumes: new Set() };
+  if (!company || candidates.length === 0) return locked;
+  const allowance = await companyAllowance(prisma, company);
+  const viewsOut = usedUp(allowance.profileViews);
+  const downloadsOut = usedUp(allowance.profileDownloads);
+  if (!viewsOut && !downloadsOut) return locked;
+  const isFree = await loadIsFree();
+  const ids = candidates.filter((candidate) => !isFree(candidate)).map((candidate) => candidate.id);
+  if (ids.length === 0) return locked;
+  const [viewed, downloaded] = await Promise.all([
+    viewsOut ? prisma.profileView.findMany({ where: { companyId: company.id, profileId: { in: ids } } }) : [],
+    downloadsOut ? prisma.profileDownload.findMany({ where: { companyId: company.id, profileId: { in: ids } } }) : []
+  ]);
+  const opened = new Set(viewed.map((row) => row.profileId));
+  const got = new Set(downloaded.map((row) => row.profileId));
+  for (const id of ids) {
+    if (viewsOut && !opened.has(id)) locked.profiles.add(id);
+    if (downloadsOut && !got.has(id)) locked.resumes.add(id);
+  }
+  return locked;
+}
+
+module.exports = { companyAllowance, useProfileView, useProfileDownloads, lockedCandidates };

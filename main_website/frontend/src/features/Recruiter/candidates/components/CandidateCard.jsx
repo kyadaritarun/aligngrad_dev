@@ -1,4 +1,4 @@
-import { FileText, Loader2, MapPin, ShieldCheck, Video } from 'lucide-react';
+import { FileText, Loader2, Lock, MapPin, ShieldCheck, Video } from 'lucide-react';
 import { MUTED } from '../../components/accountStyles';
 import { educationLine, skillName } from '../candidateData';
 import { BarChip, CandidateAvatar, Tag } from './bits';
@@ -26,7 +26,8 @@ function SkillPreview({ cand, filteredSkills }) {
 /**
  * One candidate in the list (design: talent-search card). With a job picked, the
  * chips are the job's bars; otherwise preferences and top skills, as before.
- * The whole card selects the candidate; the Resume button works on its own.
+ * The whole card selects the candidate; the Resume button works on its own. With the plan's
+ * credits used up (`cand.resumeLocked`) the button looks inactive and the page shows the pop-up.
  */
 export default function CandidateCard({ cand, selected, onSelect, onResume, generating, filteredSkills }) {
   const comparison = cand.comparison;
@@ -54,9 +55,15 @@ export default function CandidateCard({ cand, selected, onSelect, onResume, gene
               type="button"
               onClick={onResume}
               disabled={generating}
-              className="pointer-events-auto inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[8px] border border-[#D5D9E0] bg-white px-2.5 font-(family-name:--font-headline) text-[13px] font-semibold text-[#023836] hover:bg-[#F4F8F6] disabled:opacity-60"
+              aria-disabled={cand.resumeLocked || undefined}
+              title={cand.resumeLocked ? 'Your credits are over' : undefined}
+              className={`pointer-events-auto inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[8px] border px-2.5 font-(family-name:--font-headline) text-[13px] font-semibold disabled:opacity-60 ${
+                cand.resumeLocked
+                  ? 'cursor-not-allowed border-[#E4E6EA] bg-[#F4F5F7] text-[#9CA3AF]'
+                  : 'border-[#D5D9E0] bg-white text-[#023836] hover:bg-[#F4F8F6]'
+              }`}
             >
-              {generating ? <Loader2 className="size-3.5 animate-spin" /> : <FileText className="size-3.5" />}
+              {generating ? <Loader2 className="size-3.5 animate-spin" /> : cand.resumeLocked ? <Lock className="size-3.5" /> : <FileText className="size-3.5" />}
               {generating ? 'Opening…' : 'Resume'}
             </button>
           </div>

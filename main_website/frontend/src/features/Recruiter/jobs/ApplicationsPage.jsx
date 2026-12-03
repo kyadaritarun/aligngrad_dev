@@ -5,7 +5,7 @@ import { openResumePdfInNewTab } from '../../../services/resumePdf';
 import CandidateProfileDrawer from '../components/CandidateProfileDrawer';
 import { SelectControl } from '../components/AccountControls';
 import { ACCOUNT_PAGE, LINK, MUTED, PAGE_TITLE, SECONDARY_BUTTON } from '../components/accountStyles';
-import { externalResumeUrl } from '../candidates/candidateData';
+import { openCandidateResume } from '../components/openCandidateResume';
 import {
   APPLICATION_SORTS,
   MATCH_FILTERS,
@@ -110,28 +110,23 @@ export default function ApplicationsPage({ job: initialJob = null, jobs = [], lo
     setAlertConfig(ok ? { message: 'Job link copied. Share it to start receiving applications.', type: 'success' } : { message: `Your browser blocked copying. The link is ${jobLink(job)}`, type: 'error' });
   };
 
-  // Drive/Docs/Dropbox links open as they are; otherwise the standard resume is built
-  // from the profile (the layouts for the rows on this page are rendered below).
+  // The resume goes through the server, which counts it against the plan's downloads (their own
+  // applicants are free). Their Drive/Docs/Dropbox link opens as it is; otherwise the standard resume
+  // is built from the profile (the layouts for the rows on this page are rendered below).
   const openResume = async (row) => {
-    const external = externalResumeUrl(row.student);
-    if (external) {
-      window.open(external, '_blank', 'noopener,noreferrer');
-      return;
-    }
-    const element = document.getElementById(resumeElementId(row));
-    if (!element) {
-      setAlertConfig({ message: 'The resume is still being prepared. Please try again in a moment.', type: 'warning' });
-      return;
-    }
     setResumeBusyId(row.app.id);
-    try {
-      await openResumePdfInNewTab(element, `${row.student?.name || 'Candidate'}_Resume`);
-    } catch (err) {
-      console.error('[resume] Could not open the resume PDF:', err);
-      setAlertConfig({ message: 'Couldn’t open the resume. Allow pop-ups for AlignGrad and try again.', type: 'error' });
-    } finally {
-      setResumeBusyId(null);
-    }
+    const result = await openCandidateResume({
+      token,
+      candidateId: row.student?.id,
+      name: row.student?.name,
+      buildPdf: async (tab) => {
+        const element = document.getElementById(resumeElementId(row));
+        if (!element) throw new Error('The resume layout was not ready.');
+        await openResumePdfInNewTab(element, `${row.student?.name || 'Candidate'}_Resume`, tab);
+      }
+    });
+    if (!result.ok && result.error) setAlertConfig({ message: result.error, type: 'error' });
+    setResumeBusyId(null);
   };
 
   const onSaved = async (message) => {
@@ -313,7 +308,7 @@ export default function ApplicationsPage({ job: initialJob = null, jobs = [], lo
       {/* Off-screen resume layouts for the rows on this page, so Resume can open a PDF straight away. */}
       <div aria-hidden="true" style={{ position: 'fixed', left: '-10000px', top: 0, width: '210mm' }}>
         {pageRows
-          .filter((row) => row.student && !externalResumeUrl(row.student))
+          .filter((row) => row.student)
           .map((row) => (
             <ResumePdfTemplate key={row.app.id} id={resumeElementId(row)} candidate={row.student} />
           ))}

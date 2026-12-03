@@ -1,0 +1,5 @@
+npm run prisma -- migrate deploy
+
+# The question bank is empty in production
+npm run bank:seed   # dry run: checks every question, writes nothing
+npm run bank:seed -- --commit   # adds the questions

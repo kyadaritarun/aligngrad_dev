@@ -12,7 +12,7 @@ const { prisma, isMock } = require('../../src/infrastructure/database');
 const { invalidate } = require('../../src/shared/cache/ttlCache');
 const payments = require('../../src/modules/payments/payment.controller');
 const { priceWithCoupon, MIN_AMOUNT } = require('../../src/modules/payments/coupons');
-const { companyAllowance, useProfileView, useProfileDownloads } = require('../../src/modules/recruiters/profileAllowance');
+const { companyAllowance, useProfileView, useProfileDownloads, lockedCandidates } = require('../../src/modules/recruiters/profileAllowance');
 const recruiter = require('../../src/modules/recruiters/recruiter.controller');
 const { candidatesCsv } = require('../../src/modules/recruiters/candidateExport');
 
@@ -115,24 +115,47 @@ test('profile views: unlimited by default, then the free tier plus bought packag
   const people = [];
   for (let i = 0; i < 3; i += 1) {
     const u = await prisma.user.create({ data: { email: `seen${seq}-${i}@pricing.example`, password: 'x', role: 'STUDENT' } });
-    people.push(await prisma.profile.create({ data: { userId: u.id, name: `Seen ${i}`, skills: [] } }));
+    people.push(await prisma.profile.create({
+      data: {
+        userId: u.id, name: `Seen ${i}`, skills: [{ name: 'SQL', rating: 7 }], bio: 'x'.repeat(400),
+        experience: [{ designation: 'Intern', companyName: 'Acme' }], projects: [{ title: 'Churn model' }],
+        introVideoUrl: 'https://cdn.example/v.mp4', resumeUrl: 'https://drive.google.com/file/cv', phone: '9876543210'
+      }
+    }));
   }
-  const open = async (profile) => {
+  const open = async (profile, handler = recruiter.getCandidateDetail) => {
     const res = fakeRes();
-    await recruiter.getCandidateDetail({ user, params: { candidateId: profile.id } }, res);
+    await handler({ user, params: { candidateId: profile.id } }, res);
     return res;
   };
-  assert.strictEqual((await open(people[0])).statusCode, 200);
+  assert.strictEqual((await open(people[0])).body.limited, undefined);
   assert.strictEqual((await open(people[1])).statusCode, 200);
+
+  // Views used up: the third profile comes back as its top half, with the resume and tests locked.
   const third = await open(people[2]);
-  assert.strictEqual(third.statusCode, 403);
-  assert.strictEqual(third.body.code, 'PROFILE_VIEW_LIMIT');
-  assert.strictEqual((await open(people[0])).statusCode, 200, 're-opening someone is free');
+  assert.strictEqual(third.statusCode, 200);
+  assert.strictEqual(third.body.limited, true);
+  assert.strictEqual(third.body.resumeLocked, true);
+  assert.strictEqual(third.body.name, 'Seen 2');
+  assert.deepStrictEqual(third.body.skills, [{ name: 'SQL', rating: 7 }]);
+  assert.ok(third.body.bio.length < 400 && third.body.bio.endsWith('…'), 'the summary is cut short');
+  for (const hidden of ['experience', 'projects', 'introVideoUrl', 'resumeUrl', 'phone', 'certificates', 'socialLinks']) {
+    assert.ok(!(hidden in third.body), `${hidden} withheld`);
+  }
+  assert.strictEqual((await open(people[2], recruiter.getCandidateResume)).body.code, 'PROFILE_VIEW_LIMIT');
+  assert.strictEqual((await open(people[2], recruiter.getCandidateTests)).statusCode, 403);
+  assert.strictEqual(await prisma.profileView.count({ where: { companyId: company.id } }), 2, 'a limited look isn’t counted');
+  const again = await open(people[0]);
+  assert.strictEqual(again.body.limited, undefined, 're-opening someone is free');
+  assert.ok(Array.isArray(again.body.experience));
+  assert.strictEqual((await open(people[0], recruiter.getCandidateTests)).statusCode, 200);
 
   // A job applicant is always free.
   const job = await prisma.job.create({ data: { companyId: company.id, title: 'Analyst', description: 'x', requirements: [] } });
   await prisma.application.create({ data: { jobId: job.id, studentId: people[2].id } });
-  assert.strictEqual((await open(people[2])).statusCode, 200);
+  const applicant = await open(people[2]);
+  assert.strictEqual(applicant.body.limited, undefined);
+  assert.strictEqual(applicant.body.resumeLocked, undefined);
 
   // A bought package with 10 more views raises the limit.
   await prisma.paymentTransaction.create({ data: { userId: user.id, orderId: `order_v${seq}`, amount: 1, currency: 'INR', planType: 'RECRUITER_5_PACK', status: 'PAID', grants: { premium: true, jobCredits: 5, profileViews: 10, profileDownloads: null } } });
@@ -151,6 +174,22 @@ test('downloads: only new candidates count, and a download over the allowance is
   assert.strictEqual((await useProfileView(prisma, company, 'z')).ok, true);
 });
 
+test('cards: locked once a part of the allowance is used up, except ones used before and own candidates', async () => {
+  const { company } = await makeRecruiter();
+  const cards = ['p1', 'p2', 'p3'].map((id) => ({ id, userId: `u-${id}` }));
+  const isFree = async () => (card) => card.userId === 'u-p3';
+  const none = await lockedCandidates(prisma, company, cards, isFree);
+  assert.strictEqual(none.profiles.size + none.resumes.size, 0, 'unlimited: nothing locked');
+
+  await editPackage('RECRUITER_FREE', { profileViews: 1, profileDownloads: 1 });
+  await useProfileView(prisma, company, 'p1');
+  await useProfileDownloads(prisma, company, ['p2']);
+  const locked = await lockedCandidates(prisma, company, cards, isFree);
+  assert.deepStrictEqual([...locked.profiles], ['p2'], 'p1 was opened before; p3 is their own');
+  assert.deepStrictEqual([...locked.resumes], ['p1'], 'p2 was downloaded before');
+  await editPackage('RECRUITER_FREE', { profileViews: null, profileDownloads: null });
+});
+
 test('the export has the profile data, no contact details, and can’t smuggle formulas', () => {
   const csv = candidatesCsv([{
     name: '=HYPERLINK("http://evil")', username: 'asha', email: 'asha@x.example', phone: '9876543210', dob: '2001-01-01',
@@ -167,4 +206,41 @@ test('the export has the profile data, no contact details, and can’t smuggle f
     assert.ok(row.includes(part), `${part} in ${row}`);
   }
   for (const secret of ['asha@x.example', '9876543210', '2001-01-01']) assert.ok(!csv.includes(secret), `${secret} left out`);
+});
+
+test('resumes: the link is hidden from profiles, and opening one uses a download unless they applied', async () => {
+  const { user, company } = await makeRecruiter();
+  await editPackage('RECRUITER_FREE', { profileDownloads: 1 });
+  const person = async (i) => {
+    const u = await prisma.user.create({ data: { email: `cv${seq}-${i}@pricing.example`, password: 'x', role: 'STUDENT' } });
+    return prisma.profile.create({ data: { userId: u.id, name: `CV ${i}`, resumeUrl: `https://drive.google.com/file/cv-${i}`, skills: [] } });
+  };
+  const [a, b, applicant] = [await person(1), await person(2), await person(3)];
+  const call = async (handler, profile) => {
+    const res = fakeRes();
+    await handler({ user, params: { candidateId: profile.id } }, res);
+    return res;
+  };
+
+  const detail = await call(recruiter.getCandidateDetail, a);
+  assert.strictEqual(detail.statusCode, 200);
+  assert.ok(!('resumeUrl' in JSON.parse(JSON.stringify(detail.body))), 'no resume link in the profile');
+  assert.strictEqual(detail.body.hasResumeLink, true);
+  assert.strictEqual(detail.body.resumeLocked, false, 'a download is left');
+
+  const first = await call(recruiter.getCandidateResume, a);
+  assert.strictEqual(first.statusCode, 200);
+  assert.strictEqual(first.body.resumeUrl, 'https://drive.google.com/file/cv-1');
+  const second = await call(recruiter.getCandidateResume, b);
+  assert.strictEqual(second.statusCode, 403);
+  assert.strictEqual(second.body.code, 'PROFILE_DOWNLOAD_LIMIT');
+  assert.strictEqual((await call(recruiter.getCandidateResume, a)).statusCode, 200, 'the same candidate again is free');
+  assert.strictEqual((await call(recruiter.getCandidateDetail, b)).body.resumeLocked, true, 'downloads used up: the button is locked');
+  assert.strictEqual((await call(recruiter.getCandidateDetail, a)).body.resumeLocked, false, 'one downloaded before stays open');
+
+  const job = await prisma.job.create({ data: { companyId: company.id, title: 'Analyst', description: 'x', requirements: [] } });
+  await prisma.application.create({ data: { jobId: job.id, studentId: applicant.id } });
+  assert.strictEqual((await call(recruiter.getCandidateResume, applicant)).statusCode, 200, 'their own applicants are free');
+  assert.strictEqual(await prisma.profileDownload.count({ where: { companyId: company.id } }), 1);
+  await editPackage('RECRUITER_FREE', { profileDownloads: null });
 });

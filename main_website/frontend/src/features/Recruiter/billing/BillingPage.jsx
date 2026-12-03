@@ -46,7 +46,7 @@ function AllowanceCard({ allowance }) {
     <section className={`${CARD} flex flex-col gap-3 p-6`}>
       <span className="font-semibold">Profile views and downloads</span>
       {line('Profiles opened', allowance.profileViews)}
-      {line('Profiles downloaded', allowance.profileDownloads)}
+      {line('Profiles and resumes downloaded', allowance.profileDownloads)}
       <span className={`text-[13px] ${MUTED}`}>Profiles of your own applicants don’t count. Opening or downloading the same candidate again is free.</span>
     </section>
   );

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, useMemo } from 'react';
-import { X, Video, Play, Mail, Phone, Globe, Calendar, Briefcase, FolderGit2, GraduationCap, Award, FileText, Star, Link, ExternalLink, Check, Sparkles, ArrowUpDown } from 'lucide-react';
+import { X, Video, Play, Mail, Phone, Globe, Calendar, Briefcase, FolderGit2, GraduationCap, Award, FileText, Star, Link, ExternalLink, Check, Sparkles, ArrowUpDown, Lock } from 'lucide-react';
 import ResumePdfTemplate from '../../../components/ResumePdfTemplate';
 import SideDrawer from './SideDrawer';
 import { openResumePdfInNewTab } from '../../../services/resumePdf';
+import { openCandidateResume } from './openCandidateResume';
 import { PRIMARY_BUTTON, SECONDARY_BUTTON, avatarTint } from './accountStyles';
 import { recordViewedCandidate } from '../../../utils/recentCandidateViews';
 import { rankProjectsForJob } from '../../../utils/projectRelevance';
@@ -10,7 +11,10 @@ import { apiFetch } from '../../../services/apiClient';
 import { formatLongDate, lastActiveText } from '../../../utils/format';
 import { ContactToggle } from './ContactReveal';
 import { useContactReveal } from './useContactReveal';
+import { matchBreakdown } from '../jobs/jobsData';
 import ProfileBadges from '../../../components/ProfileBadges';
+import { showCreditsOver } from './credits';
+import { LockedProfileNotice } from './CreditsNotice';
 
 const SOCIAL_PLATFORMS = [
   { key: 'linkedin', showKey: 'showLinkedin', label: 'LinkedIn', icon: Link, color: 'text-[#0F7A55] ' },
@@ -23,6 +27,60 @@ const SOCIAL_PLATFORMS = [
   { key: 'codeforces', showKey: 'showCodeforces', label: 'CodeForces', icon: Globe, color: 'text-rose-600 ' },
   { key: 'kaggle', showKey: 'showKaggle', label: 'Kaggle', icon: Globe, color: 'text-sky-600 ' },
 ];
+
+const SECTION = 'bg-white border border-[#E4E6EA] rounded-[12px] p-4 sm:p-5 space-y-3';
+const SECTION_TITLE = 'm-0 text-[15px] leading-[1.45] text-[#023836] pb-2 border-b border-[#EEF0F3]';
+
+/**
+ * The top half of a profile, for a recruiter whose plan's profile views are used up (the server
+ * sends only these parts, with `limited: true`): summary, skills, latest education, and "Read More".
+ */
+function LimitedProfile({ candidate, onClose }) {
+  const education = candidate.education || [];
+  return (
+    <div className="flex flex-col gap-5">
+      <div className={SECTION}>
+        <h4 className={SECTION_TITLE}><span className="font-semibold">Bio & Summary</span></h4>
+        <p className="text-[13px] text-slate-800 leading-relaxed bg-[#F8FBFA] border border-[#EEF0F3] p-3.5 rounded-[8px] italic">
+          {candidate.bio || 'No summary provided.'}
+        </p>
+      </div>
+      <div className={SECTION}>
+        <h4 className={SECTION_TITLE}><span className="font-semibold">Skills & Verified Ratings</span></h4>
+        <div className="flex flex-wrap gap-2">
+          {(candidate.skills || []).length > 0 ? (
+            candidate.skills.map((s, i) => (
+              <div key={i} className="px-3 py-1.5 bg-[#F8FBFA] border border-[#E4E6EA] rounded-[8px] text-[13px] font-medium text-[#023836] flex items-center gap-2">
+                <span>{s.name}</span>
+                <span className="text-[#0F7A55] font-semibold">Lvl {s.rating}/10</span>
+                {s.verifiedRating > 0 && (
+                  <span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-900 border border-emerald-400 text-[9px] font-semibold rounded-[6px]">Verified Lvl {s.verifiedRating}</span>
+                )}
+              </div>
+            ))
+          ) : (
+            <p className="text-[13px] text-slate-500">No skills listed.</p>
+          )}
+        </div>
+      </div>
+      {education.length > 0 && (
+        <div className={SECTION}>
+          <h4 className={SECTION_TITLE}><span className="inline-flex items-center gap-1.5 font-semibold"><GraduationCap className="w-4 h-4 text-[#0F7A55]" /> Education</span></h4>
+          {education.map((edu, idx) => (
+            <div key={idx} className="p-3.5 bg-[#F8FBFA] border border-[#EEF0F3] rounded-[8px] text-[13px] space-y-1">
+              <div className="flex justify-between gap-2 font-semibold text-[#023836]">
+                <span className="text-sm">{[edu.degree, edu.fieldOfStudy].filter(Boolean).join(' in ')}</span>
+                <span className="text-slate-500 font-normal text-[11px]">{[edu.startDate, edu.endDate].filter(Boolean).join(' - ')}</span>
+              </div>
+              <p className="text-slate-700 font-medium">{edu.institute}</p>
+            </div>
+          ))}
+        </div>
+      )}
+      <LockedProfileNotice onNavigate={onClose} />
+    </div>
+  );
+}
 
 export default function CandidateProfileDrawer({ candidate, onClose, job, token }) {
   const recordedCandIdRef = useRef(null);
@@ -49,22 +107,23 @@ export default function CandidateProfileDrawer({ candidate, onClose, job, token 
     return candidate.projects;
   }, [candidate?.projects, hasJobContext, sortByRelevance, rankedProjects]);
 
+  // Through the server, which counts it against the plan's downloads (own applicants are free).
+  const [resumeError, setResumeError] = useState('');
   const handleOpenGeneratedResume = async () => {
     setGeneratingResume(true);
-    try {
-      const element = document.getElementById(templateId);
-      if (!element) {
-        alert('Resume template element not found.');
-        setGeneratingResume(false);
-        return;
+    setResumeError('');
+    const result = await openCandidateResume({
+      token,
+      candidateId: candidate?.id || candidate?._id || candidate?.userId,
+      name: candidate?.name,
+      buildPdf: async (tab) => {
+        const element = document.getElementById(templateId);
+        if (!element) throw new Error('The resume layout was not ready.');
+        await openResumePdfInNewTab(element, `${candidate?.name || 'Candidate'}_Resume`, tab);
       }
-      await openResumePdfInNewTab(element, `${candidate?.name || 'Candidate'}_Resume`);
-    } catch (err) {
-      console.error('Error generating candidate resume PDF:', err);
-      alert('Failed to generate resume PDF. Please check browser console.');
-    } finally {
-      setGeneratingResume(false);
-    }
+    });
+    if (!result.ok) setResumeError(result.error);
+    setGeneratingResume(false);
   };
 
   // Record view once per candidate
@@ -79,8 +138,9 @@ export default function CandidateProfileDrawer({ candidate, onClose, job, token 
   // The candidate's last test per skill: GET /recruiter/candidates/:id/tests → { tests: [{ skillName, score, passed, testedAt }] }.
   // Results are kept with the id they belong to, so another candidate shows "Loading" until theirs arrive.
   const [testResults, setTestResults] = useState({ id: null, tests: [], error: '' });
+  const limited = Boolean(candidate?.limited); // the plan's profile views are used up: top half only
   useEffect(() => {
-    if (!candId || !token) return undefined;
+    if (!candId || !token || limited) return undefined;
     let cancelled = false;
     (async () => {
       let next;
@@ -98,10 +158,12 @@ export default function CandidateProfileDrawer({ candidate, onClose, job, token 
     return () => {
       cancelled = true;
     };
-  }, [candId, token]);
+  }, [candId, token, limited]);
   const testsLoaded = testResults.id === candId;
   // Phone and email arrive masked; the eye shows them and the server records each look.
   const contact = useContactReveal(candidate, { token, jobId: job?.id });
+  // How the Match % for this job breaks down skill by skill (only with a job).
+  const match = useMemo(() => (job ? matchBreakdown(job, candidate) : null), [job, candidate]);
 
   if (!candidate) return null;
 
@@ -139,11 +201,26 @@ export default function CandidateProfileDrawer({ candidate, onClose, job, token 
         </div>
       }
       footer={
-        <div className="ml-auto flex flex-wrap items-center gap-2.5">
-          <button type="button" onClick={handleOpenGeneratedResume} disabled={generatingResume} className={`${PRIMARY_BUTTON} h-10 px-4`}>
-            <FileText className="size-4" aria-hidden="true" />
-            {generatingResume ? 'Generating PDF...' : 'Download Resume PDF'}
-          </button>
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2.5">
+          {resumeError && <span role="alert" className="max-w-[420px] text-[13px] font-medium text-[#B42318]">{resumeError}</span>}
+          {candidate.resumeLocked ? (
+            // The plan's credits are used up: looks inactive, and a click slides in the pop-up.
+            <button
+              type="button"
+              aria-disabled="true"
+              title="Your credits are over"
+              onClick={() => showCreditsOver(limited ? 'views' : 'downloads')}
+              className="inline-flex h-10 cursor-not-allowed items-center gap-2 rounded-[10px] border border-[#E4E6EA] bg-[#F4F5F7] px-4 text-[14px] font-semibold text-[#9CA3AF]"
+            >
+              <Lock className="size-4" aria-hidden="true" />
+              Resume
+            </button>
+          ) : (
+            <button type="button" onClick={handleOpenGeneratedResume} disabled={generatingResume} className={`${PRIMARY_BUTTON} h-10 px-4`}>
+              <FileText className="size-4" aria-hidden="true" />
+              {generatingResume ? 'Opening…' : candidate.hasResumeLink ? 'Open resume' : 'Download Resume PDF'}
+            </button>
+          )}
           <button type="button" onClick={onClose} className={`${SECONDARY_BUTTON} h-10 px-4`}>
             Close Profile
           </button>
@@ -153,7 +230,7 @@ export default function CandidateProfileDrawer({ candidate, onClose, job, token 
         <>
           {/* The two blocks below sit outside the sliding panel so their fixed positioning is not affected by it. */}
           {/* Off-screen Resume Template for PDF generation */}
-          <ResumePdfTemplate id={templateId} candidate={contact.shown ? { ...candidate, email: contact.email, phone: contact.phone } : candidate} />
+          {!limited && <ResumePdfTemplate id={templateId} candidate={contact.shown ? { ...candidate, email: contact.email, phone: contact.phone } : candidate} />}
 
           {/* Project Video Demo Player Modal */}
           {selectedProjVideo && (
@@ -199,6 +276,9 @@ export default function CandidateProfileDrawer({ candidate, onClose, job, token 
         </>
       }
     >
+      {limited ? (
+        <LimitedProfile candidate={candidate} onClose={onClose} />
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-5 gap-6 items-start">
 
         {/* Left Column: Personal info, contact & video showcase */}
@@ -368,6 +448,47 @@ export default function CandidateProfileDrawer({ candidate, onClose, job, token 
 
         {/* Right Column: Skills, Experience, Projects, Education, Certificates */}
         <div className="md:col-span-3 space-y-5">
+
+          {/* Why N% match for this job: the same rule as the Applications table's Match % */}
+          {match && (
+            <div className="bg-white border border-[#E4E6EA] rounded-[12px] p-4 sm:p-5 space-y-3">
+              <h4 className="m-0 text-[15px] leading-[1.45] text-[#023836] pb-2 border-b border-[#EEF0F3]">
+                <span className="font-semibold">Why {match.score}% match for {job.title}</span>
+              </h4>
+              <ul className="m-0 list-none p-0 space-y-3">
+                {match.rows.map((row) => {
+                  const tone = !row.onProfile ? 'text-rose-700' : row.reached >= 100 ? 'text-[#0F7A55]' : 'text-amber-700';
+                  return (
+                    <li key={row.skillName} className="space-y-1.5 text-[13px]">
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+                        <span className="font-semibold text-[#023836]">{row.skillName}</span>
+                        <span className="tabular-nums font-semibold text-[#023836]">
+                          {row.points} / {row.maxPoints} pts
+                        </span>
+                      </div>
+                      <div aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-[#EEF0F3]">
+                        <div className={`h-full rounded-full ${row.reached >= 100 ? 'bg-[#0F7A55]' : row.onProfile ? 'bg-amber-500' : 'bg-rose-400'}`} style={{ width: `${row.reached}%` }} />
+                      </div>
+                      <div className={`flex flex-wrap gap-x-2 ${tone}`}>
+                        {row.onProfile ? (
+                          <span>
+                            {row.score}/10 against your bar of {row.bar}
+                            {row.reached >= 100 ? ' · meets it' : ` · ${row.reached}% of the bar`}
+                          </span>
+                        ) : (
+                          <span>Not on their profile · your bar is {row.bar}</span>
+                        )}
+                        {row.onProfile && <span className="text-slate-500">{row.verified ? 'Test-verified' : 'Self-rated'}</span>}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="m-0 text-[12.5px] text-slate-500">
+                Each skill you asked for counts equally. A skill at or above your bar earns its full share; one below earns score ÷ bar of it.
+              </p>
+            </div>
+          )}
 
           {/* Skills Grid */}
           <div className="bg-white border border-[#E4E6EA] rounded-[12px] p-4 sm:p-5 space-y-3">
@@ -721,6 +842,7 @@ export default function CandidateProfileDrawer({ candidate, onClose, job, token 
         </div>
 
       </div>
+      )}
     </SideDrawer>
   );
 }

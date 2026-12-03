@@ -38,6 +38,7 @@ router.post('/candidates/search', authMiddleware, relaxedLimit, requireApprovedR
 router.get('/candidates/facets', authMiddleware, relaxedLimit, requireApprovedRecruiter, recruiterController.getCandidateFacets);
 router.get('/candidates/:candidateId', authMiddleware, relaxedLimit, requireApprovedRecruiter, validate(candidateIdSchema), recruiterController.getCandidateDetail);
 router.post('/candidates/export', authMiddleware, relaxedLimit, requireApprovedRecruiter, validate(candidateSearchSchema), recruiterController.exportCandidates);
+router.post('/candidates/:candidateId/resume', authMiddleware, relaxedLimit, requireApprovedRecruiter, validate(candidateIdSchema), recruiterController.getCandidateResume);
 router.post('/candidates/:candidateId/retest-invite', authMiddleware, relaxedLimit, requireApprovedRecruiter, validate(retestInviteSchema), recruiterController.inviteToRetest);
 router.post('/candidates/:candidateId/contact', authMiddleware, relaxedLimit, requireApprovedRecruiter, validate(revealContactSchema), recruiterController.revealCandidateContact);
 router.get('/candidates/:candidateId/tests', authMiddleware, relaxedLimit, requireApprovedRecruiter, validate(candidateIdSchema), recruiterController.getCandidateTests);

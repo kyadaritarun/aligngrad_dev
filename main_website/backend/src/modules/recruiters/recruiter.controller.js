@@ -7,9 +7,9 @@ const { maskCandidateContact, redactCandidateContact } = require('./candidateCon
 const { profileBadges, hiredProfileIds } = require('../students/profileBadges');
 const retestInvite = require('./retestInvite');
 const env = require('../../config/env');
-const { useProfileView, useProfileDownloads } = require('./profileAllowance');
+const { useProfileView, useProfileDownloads, lockedCandidates } = require('./profileAllowance');
 const { candidatesCsv } = require('./candidateExport');
-const { compareSkills, comparisonBars } = require('./candidateSearch.service');
+const { compareSkills, comparisonBars, latestEducation } = require('./candidateSearch.service');
 const { toCandidateQuestions } = require('../jobs/screeningQuestions');
 const { rankProjectsByRequirements } = require('../skills/projectRelevance.service');
 const {
@@ -513,7 +513,7 @@ exports.getCompanyJobs = async (req, res) => {
           ...app,
           // Phone and email masked: the eye on the page reveals them (revealCandidateContact).
           student: studentWithRankedProjects
-            ? { ...maskCandidateContact(studentWithRankedProjects), badges: profileBadges(studentWithRankedProjects, quizSkills) }
+            ? { ...hideResumeLink(maskCandidateContact(studentWithRankedProjects)), badges: profileBadges(studentWithRankedProjects, quizSkills) }
             : studentWithRankedProjects
         };
       }));
@@ -583,6 +583,13 @@ exports.searchCandidates = async (req, res) => {
       excludeProfileIds: applicantIds ? [...applicantIds] : null,
       countTotal: body.countTotal
     });
+    // Cards the plan can't open in full or download any more show as locked (sheet case 16).
+    const locked = await lockedCandidates(prisma, company, result.items, () => ownCandidateCheck(company, req.user.id));
+    result.items = result.items.map((item) => ({
+      ...hideResumeLink(item),
+      profileLocked: locked.profiles.has(item.id),
+      resumeLocked: locked.profiles.has(item.id) || locked.resumes.has(item.id)
+    }));
     // Who on this page was already invited to retest for the compared job (sheet case 8).
     if (job && result.items.length > 0) {
       const invites = await prisma.retestInvite.findMany({ where: { jobId: job.id, profileId: { in: result.items.map((item) => item.id) } } });
@@ -615,6 +622,46 @@ exports.getCandidateFacets = async (req, res) => {
 
 // One candidate's full profile (by profile id or user id). Contact details only when the
 // candidate applied to one of this company's jobs (ISSUES A3).
+// The candidate's resume link stays on the server: recruiters get it from POST
+// /recruiter/candidates/:id/resume, which counts it against the plan's downloads (sheet case 16).
+const hideResumeLink = (profile) =>
+  profile ? { ...profile, resumeUrl: undefined, hasResumeLink: Boolean(String(profile.resumeUrl || '').trim()) } : profile;
+
+// The part of a profile a recruiter sees once the plan's profile views are used up (sheet case 16):
+// who the candidate is, the start of their summary, their latest education and skills. The rest
+// (experience, projects, certificates, activities, video, links, contact, resume) stays here.
+const PREVIEW_BIO_CHARS = 220;
+function limitedProfile(profile) {
+  const bio = String(profile.bio || '').trim();
+  return {
+    id: profile.id,
+    userId: profile.userId,
+    name: profile.name,
+    username: profile.username,
+    profilePic: profile.profilePic,
+    bio: bio.length > PREVIEW_BIO_CHARS ? `${bio.slice(0, PREVIEW_BIO_CHARS).trimEnd()}…` : bio,
+    skills: Array.isArray(profile.skills) ? profile.skills : [],
+    education: latestEducation(profile.education),
+    preferredWorkModes: profile.preferredWorkModes || [],
+    preferredWorkTypes: profile.preferredWorkTypes || [],
+    preferredLocations: profile.preferredLocations || [],
+    openToAnyLocation: profile.openToAnyLocation === true,
+    limited: true,
+    resumeLocked: true,
+    hasResumeLink: false
+  };
+}
+
+// A check for the company's own candidates (applied to one of its jobs, or pitched for one of the
+// recruiter's gigs): those are always free to open and download.
+async function ownCandidateCheck(company, userId) {
+  const [applicants, gigs] = await Promise.all([applicantProfileIdsFor(company.id), prisma.gig.findMany({ where: { ownerId: userId } })]);
+  const pitched = new Set(gigs.length
+    ? (await prisma.gigApplicant.findMany({ where: { gigId: { in: gigs.map((gig) => gig.id) } } })).map((pitch) => pitch.candidateId)
+    : []);
+  return (candidate) => applicants.has(candidate.id) || pitched.has(candidate.id) || pitched.has(candidate.userId);
+}
+
 // Candidates who pitched for one of this recruiter's gigs: free to open, like job applicants.
 async function pitchedForMyGig(userId, profile) {
   const gigs = await prisma.gig.findMany({ where: { ownerId: userId } });
@@ -635,18 +682,23 @@ exports.getCandidateDetail = async (req, res) => {
     ]);
     if (!profile) return res.status(404).json({ error: 'Candidate not found' });
     // Opening someone who didn't apply uses one of the company's profile views (sheet case 16).
-    if (company && !applicantIds.has(profile.id) && !(await pitchedForMyGig(req.user.id, profile))) {
+    // Once they're used up, the recruiter gets the top half of the profile (limitedProfile).
+    const own = !company || applicantIds.has(profile.id) || (await pitchedForMyGig(req.user.id, profile));
+    let shown;
+    if (own) {
+      shown = hideResumeLink(redactCandidateContact(profile, applicantIds));
+    } else {
       const view = await useProfileView(prisma, company, profile.id);
-      if (!view.ok) {
-        return res.status(403).json({
-          error: `You’ve opened ${view.used} of the ${view.limit} candidate profiles your plan includes. Buy a package to open more.`,
-          code: 'PROFILE_VIEW_LIMIT'
-        });
+      if (view.ok) {
+        const locked = await lockedCandidates(prisma, company, [profile], async () => () => false);
+        shown = { ...hideResumeLink(redactCandidateContact(profile, applicantIds)), resumeLocked: locked.resumes.has(profile.id) };
+      } else {
+        shown = limitedProfile(profile);
       }
     }
     const account = await prisma.user.findUnique({ where: { id: profile.userId }, select: { lastActiveAt: true } });
     res.json({
-      ...redactCandidateContact(profile, applicantIds),
+      ...shown,
       badges: profileBadges(profile, await getQuizSkills(), { hired: (await hiredProfileIds(prisma, [profile.id])).has(profile.id) }),
       lastActiveAt: account?.lastActiveAt || null // when the candidate last used AlignGrad
     });
@@ -720,7 +772,10 @@ exports.exportCandidates = async (req, res) => {
     const ids = result.items.map((item) => item.id);
     if (ids.length === 0) return res.status(400).json({ error: 'No candidates match these filters, so there’s nothing to download.' });
 
-    const allowed = await useProfileDownloads(prisma, company, ids);
+    // The company's own applicants (job applicants and gig pitchers) don't use downloads.
+    const isOwn = await ownCandidateCheck(company, req.user.id);
+    const counted = result.items.filter((item) => !isOwn(item)).map((item) => item.id);
+    const allowed = await useProfileDownloads(prisma, company, counted);
     if (!allowed.ok) {
       return res.status(403).json({
         error: `This download has ${allowed.newCount} candidates you haven’t downloaded before, and your plan has ${allowed.remaining} downloads left. Narrow the filters or buy a package.`,
@@ -737,6 +792,41 @@ exports.exportCandidates = async (req, res) => {
   } catch (err) {
     console.error('[candidates] export failed:', err);
     res.status(500).json({ error: 'Server error preparing the download' });
+  }
+};
+
+// The candidate's resume (sheet case 16): their resume link, or an empty one when the page should
+// build the PDF from the profile. A candidate who didn't apply to this company uses one of the
+// plan's profile downloads the first time; the company's own applicants are free.
+exports.getCandidateResume = async (req, res) => {
+  try {
+    const company = await prisma.company.findUnique({ where: { userId: req.user.id } });
+    if (!company) return res.status(404).json({ error: 'Company profile not found' });
+    const { candidateId } = req.params;
+    const profile = await prisma.profile.findFirst({ where: { OR: [{ id: candidateId }, { userId: candidateId }] } });
+    if (!profile) return res.status(404).json({ error: 'Candidate not found' });
+    const ownApplicant = (await applicantProfileIdsFor(company.id)).has(profile.id) || (await pitchedForMyGig(req.user.id, profile));
+    if (!ownApplicant) {
+      // The PDF is built from the full profile, so a profile the plan can't open can't be downloaded.
+      const locked = await lockedCandidates(prisma, company, [profile], async () => () => false);
+      if (locked.profiles.has(profile.id)) {
+        return res.status(403).json({
+          error: 'You’ve used all the profile views your plan includes. Buy a package to open this candidate’s profile and resume.',
+          code: 'PROFILE_VIEW_LIMIT'
+        });
+      }
+      const used = await useProfileDownloads(prisma, company, [profile.id]);
+      if (!used.ok) {
+        return res.status(403).json({
+          error: 'You’ve used all the profile downloads your plan includes. Buy a package to download more resumes.',
+          code: 'PROFILE_DOWNLOAD_LIMIT'
+        });
+      }
+    }
+    res.json({ resumeUrl: String(profile.resumeUrl || '').trim() });
+  } catch (err) {
+    console.error('[candidates] resume failed:', err);
+    res.status(500).json({ error: 'Server error opening the resume' });
   }
 };
 
@@ -784,8 +874,14 @@ exports.inviteToRetest = async (req, res) => {
 exports.getCandidateTests = async (req, res) => {
   try {
     const { candidateId } = req.params;
-    const profile = await prisma.profile.findFirst({ where: { OR: [{ id: candidateId }, { userId: candidateId }] }, select: { id: true } });
+    const profile = await prisma.profile.findFirst({ where: { OR: [{ id: candidateId }, { userId: candidateId }] }, select: { id: true, userId: true } });
     if (!profile) return res.status(404).json({ error: 'Candidate not found' });
+    // Test results are part of the full profile: not for a profile the plan can no longer open.
+    const company = await prisma.company.findUnique({ where: { userId: req.user.id } });
+    const locked = await lockedCandidates(prisma, company, [profile], () => ownCandidateCheck(company, req.user.id));
+    if (locked.profiles.has(profile.id)) {
+      return res.status(403).json({ error: 'You’ve used all the profile views your plan includes.', code: 'PROFILE_VIEW_LIMIT' });
+    }
     const attempts = await prisma.testAttempt.findMany({ where: { profileId: profile.id }, orderBy: { createdAt: 'desc' } });
     const latest = new Map();
     for (const a of attempts) {
