@@ -656,12 +656,12 @@ export default function StudentLayout({ user, token, activeTab, setActiveTab, ta
                   {profilePic ? (
                     <img src={profilePic} alt="Profile" className="w-full h-full object-cover" />
                   ) : (
-                    profile?.name?.charAt(0) || 'S'
+                    (profile?.name || user?.name)?.charAt(0) || 'S'
                   )}
                 </div>
                 {isExpandedState && (
                   <div className="min-w-0 animate-fade-in">
-                    <p className="text-sm font-bold text-on-surface truncate">{profile?.name || 'Loading...'}</p>
+                    <p className="text-sm font-bold text-on-surface truncate">{profile?.name || user?.name || 'Loading...'}</p>
                     <p className="text-xs text-on-surface-variant truncate">Candidate - {user?.regNo || 'CAN001'}</p>
                   </div>
                 )}
