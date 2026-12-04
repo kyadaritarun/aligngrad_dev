@@ -115,6 +115,7 @@ export const adminApi = {
   getPackages: () => getJson('/pricing/packages'),
   createPackage: (plan) => postJson('/pricing/packages', plan),
   updatePackage: (code, changes) => patchJson(`/pricing/packages/${encodeURIComponent(code)}`, changes),
+  deletePackage: (code) => deleteJson(`/pricing/packages/${encodeURIComponent(code)}`),
   getCoupons: () => getJson('/pricing/coupons'),
   createCoupon: (coupon) => postJson('/pricing/coupons', coupon),
   updateCoupon: (couponId, changes) => patchJson(`/pricing/coupons/${couponId}`, changes),

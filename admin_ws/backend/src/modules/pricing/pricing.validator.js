@@ -37,6 +37,8 @@ const updatePackageSchema = {
   }).strict()
 };
 
+const deletePackageSchema = { params: packageCodeParams };
+
 const isoDate = z.iso.datetime({ offset: true, error: 'Use a full date and time' }).nullable().optional();
 
 const couponFields = {
@@ -65,4 +67,4 @@ const updateCouponSchema = {
   body: z.object(couponFields).strict()
 };
 
-module.exports = { createPackageSchema, updatePackageSchema, createCouponSchema, updateCouponSchema };
+module.exports = { createPackageSchema, updatePackageSchema, deletePackageSchema, createCouponSchema, updateCouponSchema };

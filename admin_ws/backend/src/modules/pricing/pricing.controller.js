@@ -5,6 +5,7 @@ const database = require('../../config/database');
 // created. Admins add as many plans per role as they like, with a length in months (null = for
 // life / no end), and change names, prices, lengths, credits and allowances. A plan's code and role
 // stay fixed once made (orders refer to the code); taking a plan off sale is `active: false`.
+// A plan nobody has bought can be deleted (deletePackage).
 const crypto = require('crypto');
 
 const PACKAGE_COLUMNS = '"id", "code", "role", "label", "amount", "currency", "purchasable", "active", "premium", "durationMonths", "jobCredits", "profileViews", "profileDownloads", "createdAt", "updatedAt"';
@@ -82,7 +83,40 @@ exports.updatePackage = async (req, res, next) => {
   }
 };
 
-const COUPON_COLUMNS = 'c."id", c."code", c."description", c."discountType", c."discountValue", c."role", c."packageCode", c."maxRedemptions", c."validFrom", c."validUntil", c."active", c."createdAt"';
+/**
+ * DELETE /packages/:code. Only a plan nobody has bought: purchase history shows the plan's name,
+ * and older recruiter orders read their allowances from it. An order started in the last day may
+ * still be paid (verifying it needs the plan), so that blocks it too. The free plan stays: every
+ * recruiter's allowance starts from it. Coupons limited to a deleted plan can no longer be used.
+ */
+exports.deletePackage = async (req, res, next) => {
+  try {
+    const db = database.getDB();
+    const { rows: found } = await db.query('SELECT "code", "label", "purchasable" FROM "Package" WHERE "code" = $1', [req.params.code]);
+    const pkg = found[0];
+    if (!pkg) return res.status(404).json({ success: false, error: 'Package not found' });
+    if (!pkg.purchasable) return res.status(400).json({ success: false, error: 'The free plan can’t be deleted.' });
+    const { rows: [orders] } = await db.query(
+      `SELECT count(*) FILTER (WHERE "status" = 'PAID')::int AS "paid",
+              count(*) FILTER (WHERE "status" = 'CREATED' AND "createdAt" > now() - interval '1 day')::int AS "pending"
+         FROM "PaymentTransaction" WHERE "planType" = $1`,
+      [pkg.code]
+    );
+    if (orders.paid > 0) {
+      const times = orders.paid === 1 ? 'once' : `${orders.paid} times`;
+      return res.status(409).json({ success: false, error: `“${pkg.label}” has been bought ${times}, so it can’t be deleted. Untick “On sale” to stop selling it.` });
+    }
+    if (orders.pending > 0) {
+      return res.status(409).json({ success: false, error: `Someone started paying for “${pkg.label}” in the last day. Untick “On sale” now and delete it tomorrow.` });
+    }
+    await db.query('DELETE FROM "Package" WHERE "code" = $1', [pkg.code]);
+    res.json({ success: true, code: pkg.code });
+  } catch (err) {
+    next(err);
+  }
+};
+
+const COUPON_COLUMNS ='c."id", c."code", c."description", c."discountType", c."discountValue", c."role", c."packageCode", c."maxRedemptions", c."validFrom", c."validUntil", c."active", c."createdAt"';
 const COUPON_FIELDS = ['description', 'maxRedemptions', 'validFrom', 'validUntil', 'active'];
 
 exports.listCoupons = async (req, res, next) => {
