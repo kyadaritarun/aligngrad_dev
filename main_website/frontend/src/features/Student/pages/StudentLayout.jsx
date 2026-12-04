@@ -14,7 +14,8 @@ import {
   GraduationCap,
   LayoutDashboard,
   LifeBuoy,
-  Gift
+  Gift,
+  Target
 } from 'lucide-react';
 import { apiFetch, userMessage } from '../../../services/apiClient';
 import { generateResumePdf } from '../../../services/resumePdf';
@@ -44,6 +45,7 @@ const ProfilePage = lazyPage(() => import('../profile/ProfilePage'));
 const SupportPage = lazyPage(() => import('../../Support/SupportPage'));
 const ReferralPage = lazyPage(() => import('../referrals/ReferralPage'));
 const GigsPage = lazyPage(() => import('../gigs/GigsPage'));
+const CareerGoalPage = lazyPage(() => import('../careerGoal/CareerGoalPage'));
 
 
 // `activeTab` comes from the address (app/tabRoutes.js); `setActiveTab(tab, { replace })` changes it.
@@ -265,9 +267,10 @@ export default function StudentLayout({ user, token, activeTab, setActiveTab, ta
       }
       setWasComplete(complete);
 
-      // Help & support stays open so someone stuck on their profile can still ask for help.
+      // Help & support stays open so someone stuck on their profile can still ask for help, and
+      // Set career goal so picking roles can fill in their skills.
       // `replace`, so Back doesn't return to the locked page and bounce here again.
-      if (!complete && activeTab !== 'profile' && activeTab !== 'support') {
+      if (!complete && !['profile', 'support', 'careerGoal'].includes(activeTab)) {
         setActiveTab('profile', { replace: true });
       }
     }
@@ -441,6 +444,7 @@ export default function StudentLayout({ user, token, activeTab, setActiveTab, ta
     { id: 'dashboard', icon: LayoutDashboard, label: 'Dashboard', locked: !isComplete },
     { id: 'opportunities', icon: Briefcase, label: 'Opportunities', locked: !isComplete },
     { id: 'profile', icon: User, label: 'Your Profile', locked: false },
+    { id: 'careerGoal', icon: Target, label: 'Set career goal', locked: false },
     { id: 'tests', icon: BookOpen, label: 'Your Tests', locked: !isComplete },
     { id: 'progress', icon: ClipboardList, label: 'Your Job Progress', locked: !isComplete },
     { id: 'courses', icon: GraduationCap, label: 'Courses', locked: !isComplete },
@@ -504,7 +508,7 @@ export default function StudentLayout({ user, token, activeTab, setActiveTab, ta
   const isPremium = isPremiumCandidate(profile, user);
   // The Profile and Home pages paint their own background and padding; <main> must
   // not be a scroll container there so the Profile section bar can stick to the top.
-  const isFullBleedPage = ['profile', 'dashboard', 'opportunities', 'progress', 'gigs', 'tests', 'courses', 'referrals', 'support'].includes(activeTab) && !loading;
+  const isFullBleedPage = ['profile', 'careerGoal', 'dashboard', 'opportunities', 'progress', 'gigs', 'tests', 'courses', 'referrals', 'support'].includes(activeTab) && !loading;
 
   // The saved profile as the Profile page reads it (field names as the API uses them).
   const profileData = useMemo(() => ({
@@ -819,6 +823,10 @@ export default function StudentLayout({ user, token, activeTab, setActiveTab, ta
             )}
 
             {activeTab === 'referrals' && <ReferralPage profile={profileData} goToTab={goToTab} />}
+
+            {activeTab === 'careerGoal' && (
+              <CareerGoalPage token={token} onSaved={() => fetchProfileAndJobs({ silent: true })} onTakeTest={openTest} />
+            )}
 
             {activeTab === 'support' && (
               <SupportPage

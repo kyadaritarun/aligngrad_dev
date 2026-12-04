@@ -266,6 +266,30 @@ model RetestInvite {
 // Packages students and recruiters can buy, edited by admins in admin_ws (sheet case 18). The
 // main backend's payments read price and grants from here; RECRUITER_FREE is not for sale and
 // holds what every recruiter gets without paying. Null allowances mean unlimited.
+// Fresher roles admins list for candidates' "Set career goal" page (admin_ws Career roles).
+// Picking a role adds its skills to the candidate's profile at Level 1.
+model CareerRole {
+  id        String   @id @default(dbgenerated("lpad(to_hex(floor(extract(epoch from clock_timestamp()))::bigint), 8, '0') || substr(md5(random()::text || clock_timestamp()::text), 1, 16)"))
+  title     String
+  summary   String
+  dayInRole Json     @default("[]") // string[]: a few lines on a typical day
+  skills    Json     @default("[]") // string[]: skill names, e.g. "SQL", added to a candidate's profile
+  active    Boolean  @default(true) // off = hidden from candidates
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+}
+
+// The up to 3 CareerRole ids a candidate picked on "Set career goal" (students/careerGoals.js);
+// ids of deleted roles are ignored. Its own table, not a Profile column, so a database without
+// this migration breaks only the career-goal pages, never profile reads.
+model CareerGoal {
+  id        String   @id @default(dbgenerated("lpad(to_hex(floor(extract(epoch from clock_timestamp()))::bigint), 8, '0') || substr(md5(random()::text || clock_timestamp()::text), 1, 16)"))
+  userId    String   @unique // the candidate's User id
+  roleIds   String[] @default([])
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+}
+
 model Package {
   id               String   @id @default(dbgenerated("lpad(to_hex(floor(extract(epoch from clock_timestamp()))::bigint), 8, '0') || substr(md5(random()::text || clock_timestamp()::text), 1, 16)"))
   code             String   @unique // STUDENT_LIFETIME, RECRUITER_5_PACK, RECRUITER_FREE

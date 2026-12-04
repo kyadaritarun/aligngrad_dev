@@ -9,6 +9,7 @@ const TAB_PATHS = {
     dashboard: '/',
     opportunities: '/jobs',
     profile: '/profile',
+    careerGoal: '/career-goal',
     tests: '/tests',
     progress: '/applications',
     courses: '/courses',

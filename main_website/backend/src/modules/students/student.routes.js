@@ -4,7 +4,9 @@ const authMiddleware = require('../../middleware/auth');
 const { relaxedLimit, costlyLimit } = require('../../middleware/rateLimiter');
 const validate = require('../../middleware/validate');
 const studentController = require('./student.controller');
+const careerGoals = require('./careerGoals');
 const {
+  saveCareerGoalsSchema,
   updateProfileSchema,
   applyJobSchema,
   submitTestSchema,
@@ -32,5 +34,8 @@ router.post('/tests/submit', authMiddleware, relaxedLimit, validate(submitSkillT
 router.get('/applications', authMiddleware, relaxedLimit, studentController.getStudentApplications);
 router.post('/intro-video', authMiddleware, relaxedLimit, validate(saveIntroVideoSchema), studentController.saveIntroVideo);
 router.post('/video-upload-url', authMiddleware, relaxedLimit, studentController.requestVideoUploadUrl);
+// "Set career goal": the roles admins listed, and saving the candidate's picks (adds their skills).
+router.get('/career-roles', authMiddleware, relaxedLimit, careerGoals.listCareerRoles);
+router.put('/career-goals', authMiddleware, relaxedLimit, validate(saveCareerGoalsSchema), careerGoals.saveCareerGoals);
 
 module.exports = router;

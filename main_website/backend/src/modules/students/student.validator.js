@@ -185,7 +185,16 @@ const saveIntroVideoSchema = {
   })
 };
 
+// "Set career goal": 1 to 3 different CareerRole ids (students/careerGoals.js MAX_GOALS).
+const saveCareerGoalsSchema = {
+  body: z.object({
+    roleIds: z.array(idSchema).min(1, 'Pick at least one role').max(3, 'Pick up to 3 roles')
+      .refine((ids) => new Set(ids).size === ids.length, 'Each role can be picked once')
+  })
+};
+
 module.exports = {
+  saveCareerGoalsSchema,
   updateProfileSchema,
   applyJobSchema,
   submitTestSchema,

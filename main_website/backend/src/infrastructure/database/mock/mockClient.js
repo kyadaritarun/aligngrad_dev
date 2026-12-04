@@ -83,12 +83,18 @@ function simpleTable(key, { unique = [] } = {}) {
       const row = rows().find((item) => mockRowMatches(item, where));
       if (!row) throw new Error(`${key} row not found`);
       return Object.assign(row, data, { updatedAt: new Date() });
+    },
+    upsert: async ({ where, create, update }) => {
+      const row = rows().find((item) => mockRowMatches(item, where));
+      return row ? Object.assign(row, update, { updatedAt: new Date() }) : insert(create);
     }
   };
 }
 
 const mockClient = {
   package: simpleTable('packages', { unique: [['code']] }),
+  careerRole: simpleTable('careerRoles'),
+  careerGoal: simpleTable('careerGoals', { unique: [['userId']] }),
   coupon: simpleTable('coupons', { unique: [['code']] }),
   couponRedemption: simpleTable('couponRedemptions', { unique: [['couponId', 'userId'], ['orderId']] }),
   profileView: simpleTable('profileViews', { unique: [['companyId', 'profileId']] }),

@@ -1,3 +1,5 @@
+import { orThrow } from '../utils/apiResult.js';
+
 // Validate required environment configuration
 const rawAdminApiBase = import.meta.env.VITE_ADMIN_API_BASE_URL;
 
@@ -73,6 +75,9 @@ function sendJson(path, method, body) {
   });
 }
 
+// For pages that use try/catch: a failed answer rejects with the server's plain message.
+const strict = (promise) => promise.then((data) => orThrow(data));
+
 function postJson(path, body) { return sendJson(path, 'POST', body); }
 function putJson(path, body) { return sendJson(path, 'PUT', body); }
 function deleteJson(path) { return sendJson(path, 'DELETE'); }
@@ -112,13 +117,19 @@ export const adminApi = {
     patchJson(`/support/tickets/${ticketId}/status`, { status, seenLastMessageAt }),
 
   // Packages (sheet case 18) and coupons (case 5). Money in paise; null allowances are unlimited.
-  getPackages: () => getJson('/pricing/packages'),
-  createPackage: (plan) => postJson('/pricing/packages', plan),
-  updatePackage: (code, changes) => patchJson(`/pricing/packages/${encodeURIComponent(code)}`, changes),
-  deletePackage: (code) => deleteJson(`/pricing/packages/${encodeURIComponent(code)}`),
-  getCoupons: () => getJson('/pricing/coupons'),
-  createCoupon: (coupon) => postJson('/pricing/coupons', coupon),
-  updateCoupon: (couponId, changes) => patchJson(`/pricing/coupons/${couponId}`, changes),
+  getPackages: () => strict(getJson('/pricing/packages')),
+  createPackage: (plan) => strict(postJson('/pricing/packages', plan)),
+  updatePackage: (code, changes) => strict(patchJson(`/pricing/packages/${encodeURIComponent(code)}`, changes)),
+  deletePackage: (code) => strict(deleteJson(`/pricing/packages/${encodeURIComponent(code)}`)),
+  getCoupons: () => strict(getJson('/pricing/coupons')),
+  createCoupon: (coupon) => strict(postJson('/pricing/coupons', coupon)),
+  updateCoupon: (couponId, changes) => strict(patchJson(`/pricing/coupons/${couponId}`, changes)),
+  // Roles candidates pick on the main site's "Set career goal" page.
+  getCareerRoles: () => strict(getJson('/career-roles')),
+  getCareerSkillNames: () => strict(getJson('/career-roles/skill-names')),
+  createCareerRole: (role) => strict(postJson('/career-roles', role)),
+  updateCareerRole: (roleId, changes) => strict(patchJson(`/career-roles/${roleId}`, changes)),
+  deleteCareerRole: (roleId) => strict(deleteJson(`/career-roles/${roleId}`)),
 
   // Course & Lecture Video Management
   getCourses: () => getJson('/courses'),
