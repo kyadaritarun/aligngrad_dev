@@ -267,3 +267,11 @@ Paths are repo-relative. `BE` = `main_website/backend`, `FE` = `main_website/fro
 |----|-----|----------|-------|
 | D1 | Medium | `CLAUDE.md` | Described the old `backend/`/`frontend/` layout, Supabase storage, a 10s DB probe, and `generateMcqs()` (none of which are current). It omitted admin_ws, gigs, community, payments, courses and `npm test`. **Updated in this audit.** |
 | D2 | Medium | `MEMORY.md` | 91 links still point to pre-move `a_g/backend/...` paths. The API map is missing `tests/skills`, `tests/generate`, `tests/submit`, `GET /student/applications`, `intro-video`, `check-username`, `jobs/:id/public`, `PUT /applications/:id/rounds`, `companies/:id`, `media/upload-url` and others. Sections 16–19 are numbered twice. Several items listed as fixed are still open (see A7, S6). |
+
+## 17. Skill test tries (added 2026-12-04)
+
+| ID | Sev | Location | Issue |
+|----|-----|----------|-------|
+| T1 | Medium | `main_website/backend/src/modules/courses/course.service.js` `reportWatchTime`; `modules/students/testTries.js` `fullVideoWatched` | The video length is whatever the player reports. One scripted `POST /courses/:id/lessons/:lessonId/watch {seconds:1, duration:1}` marks the video "full" and unlocks a skill's 3rd test try. Lesson completion has the same weakness. A real fix needs a server-known length; admin lesson `duration` is free text. Accepted for now (2026-12-04). |
+| T2 | Low | `main_website/backend/src/modules/students/student.controller.js` `generateSkillTest` | Parallel start requests all pass the tries/wait check, so a script can take more than 3 tries. The page disables Start while loading. Fix: an in-process guard keyed by `userId|skill`, like `submitsInFlight`. |
+| T3 | Low | same | A blank `skillName` (`'   '`) answers 500 (it used to answer 502). Fix: `z.string().trim().min(1)` in the validator. |

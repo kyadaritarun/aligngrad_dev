@@ -114,6 +114,9 @@ export default function CourseCurriculum({ course, onBack, onEditCourse, onModul
         <div className="mt-2 flex flex-wrap items-center gap-2 text-[13px] text-muted">
           <Pill tone="accent">{course.category}</Pill>
           <Pill tone={isPublished(course) ? 'ok' : 'neutral'}>{isPublished(course) ? 'Published' : 'Draft'}</Pill>
+          {(course.tags || []).map((skill) => (
+            <Pill key={skill} tone="info">{skill}</Pill>
+          ))}
           <span>
             {modules.length} {modules.length === 1 ? 'module' : 'modules'} · {lectureCount(course)} {lectureCount(course) === 1 ? 'lecture' : 'lectures'}
           </span>

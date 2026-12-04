@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useId, useState } from 'react';
-import { Compass, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Compass, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { adminApi } from '../../api/adminApi.js';
 import Button from '../../components/ui/Button.jsx';
 import Field, { inputClass } from '../../components/ui/Field.jsx';
@@ -7,6 +7,7 @@ import { LoadError } from '../../components/ui/Notice.jsx';
 import PageHeader from '../../components/ui/PageHeader.jsx';
 import { Panel, PanelBody, PanelHeader } from '../../components/ui/Panel.jsx';
 import Pill from '../../components/ui/Pill.jsx';
+import SkillNamesField from '../../components/ui/SkillNamesField.jsx';
 import { EmptyState, Loading } from '../../components/ui/States.jsx';
 import { parseSkillNames, toDayLines, toForm } from '../../utils/careerRoles.js';
 
@@ -84,15 +85,10 @@ export default function CareerRolesPage() {
 
 /** Title, summary, day-in-the-role lines and skill rows; `onSubmit(role)` returns the success text. */
 function RoleForm({ initial, skillNames, submitLabel, onSubmit, onCancel }) {
-  const listId = useId();
   const [form, setForm] = useState(() => toForm(initial));
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState({ tone: '', text: '' });
   const set = (key) => (event) => setForm((prev) => ({ ...prev, [key]: event.target.value }));
-  const setSkill = (index) => (event) =>
-    setForm((prev) => ({ ...prev, skills: prev.skills.map((name, i) => (i === index ? event.target.value : name)) }));
-  const addSkill = () => setForm((prev) => ({ ...prev, skills: [...prev.skills, ''] }));
-  const removeSkill = (index) => setForm((prev) => ({ ...prev, skills: prev.skills.filter((_, i) => i !== index) }));
 
   const submit = async (event) => {
     event.preventDefault();
@@ -125,31 +121,7 @@ function RoleForm({ initial, skillNames, submitLabel, onSubmit, onCancel }) {
       <Field label="A day in the role" required hint="One point per line, up to 6">
         <textarea className={`${inputClass} min-h-28`} value={form.dayText} onChange={set('dayText')} />
       </Field>
-      <fieldset className="min-w-0">
-        <legend className="mb-1.5 block text-[13px] font-semibold text-ink-2">
-          Skills<span aria-hidden="true" className="text-bad"> *</span>
-        </legend>
-        <datalist id={listId}>
-          {skillNames.map((name) => (
-            <option key={name} value={name} />
-          ))}
-        </datalist>
-        <div className="flex flex-col gap-2">
-          {form.skills.map((name, index) => (
-            <div key={index} className="flex gap-2">
-              <input aria-label={`Skill ${index + 1}`} list={listId} className={inputClass} value={name} onChange={setSkill(index)} maxLength={60} />
-              {form.skills.length > 1 && (
-                <button type="button" onClick={() => removeSkill(index)} aria-label={`Remove skill ${index + 1}`} className="shrink-0 rounded-lg px-2 text-muted hover:bg-subtle hover:text-bad">
-                  <X className="size-4" aria-hidden="true" />
-                </button>
-              )}
-            </div>
-          ))}
-          {form.skills.length < 8 && (
-            <Button size="sm" icon={Plus} onClick={addSkill} className="self-start">Add skill</Button>
-          )}
-        </div>
-      </fieldset>
+      <SkillNamesField required names={form.skills} onChange={(skills) => setForm((prev) => ({ ...prev, skills }))} suggestions={skillNames} max={8} />
       <div className="flex flex-wrap items-center gap-3 lg:col-span-2">
         <Button type="submit" variant="primary" loading={busy}>{submitLabel}</Button>
         {onCancel && <Button onClick={onCancel}>Cancel</Button>}

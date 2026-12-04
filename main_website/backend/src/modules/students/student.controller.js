@@ -491,28 +491,8 @@ exports.submitTest = async (req, res) => {
   });
 };
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-const skillKey = (name) => String(name || '').trim().toLowerCase();
-
-// When a test started at `startedAt` lets its skill be tested again (null when the wait is off).
-function retakeAfter(startedAt, days = env.SKILL_TEST_RETAKE_DAYS) {
-  return days > 0 ? new Date(new Date(startedAt).getTime() + days * DAY_MS) : null;
-}
-
-// Skills this candidate must still wait on: lowercase skill name → Date it opens again.
-// The wait counts from the newest test STARTED for the skill, submitted or not.
-async function retakeDates(userId, days = env.SKILL_TEST_RETAKE_DAYS) {
-  const dates = new Map();
-  if (!(days > 0)) return dates;
-  const now = Date.now();
-  const started = await testSessionRepo.findStartedSince(userId, new Date(now - days * DAY_MS));
-  for (const s of started) {
-    const at = retakeAfter(s.createdAt, days);
-    const key = skillKey(s.skillName);
-    if (at.getTime() > now && !(dates.get(key) > at)) dates.set(key, at);
-  }
-  return dates;
-}
+// The retake wait and the tries per skill (2 tries, a 3rd after a full video): testTries.js.
+const { MAX_TRIES, LEARN_URL, retakeAfter, skillKey, getTestTries } = require('./testTries');
 
 exports.getTechnicalSkills = async (req, res) => {
   try {
@@ -538,13 +518,15 @@ exports.getTechnicalSkills = async (req, res) => {
       const key = String(a.skillName || '').toLowerCase();
       if (!testedAt.has(key)) testedAt.set(key, a.createdAt);
     });
-    const waits = await retakeDates(req.user.id);
+    // The wait and the tries per skill: 2, a 3rd after a full video, then learn.aligngrad.com.
+    const tries = await getTestTries(req.user.id, skills.map(s => s?.name).filter(Boolean));
 
     // Filter skills locally using TECHNICAL_SKILLS Set
     const technicalSkills = skills
       .filter(s => s && s.name && TECHNICAL_SKILLS.has(s.name.toLowerCase()))
       .map(s => {
         const hasQuiz = skillsWithMCQs.has(s.name.toLowerCase());
+        const tried = tries.get(skillKey(s.name)) || { state: 'open', triesUsed: 0, retakeAt: null };
         return {
           name: s.name,
           rating: s.rating,
@@ -553,8 +535,10 @@ exports.getTechnicalSkills = async (req, res) => {
           canTestNow: hasQuiz,
           autoVerifiedForNow: !hasQuiz,
           testedAt: testedAt.get(s.name.toLowerCase()) || null,
-          retakeAt: waits.get(skillKey(s.name)) || null, // can't be tested again before this
-          retakeDays: env.SKILL_TEST_RETAKE_DAYS // wait after starting a test (0 = none)
+          retakeAt: tried.retakeAt, // can't be tested again before this
+          retakeDays: env.SKILL_TEST_RETAKE_DAYS, // wait after starting a test (0 = none)
+          tries: { state: tried.state, used: tried.triesUsed, max: MAX_TRIES }, // open | wait | needsVideo | learnMore
+          learnUrl: LEARN_URL
         };
       });
 
@@ -633,9 +617,16 @@ exports.generateSkillTest = async (req, res) => {
       return res.status(403).json({ error: incompleteError });
     }
 
-    // One test per skill per SKILL_TEST_RETAKE_DAYS, counted from when the last one was started.
-    const retakeAt = (await retakeDates(req.user.id)).get(skillKey(skillName));
-    if (retakeAt) {
+    // 2 tries per skill, SKILL_TEST_RETAKE_DAYS apart (counted from when a test was started), a 3rd
+    // only after a full video of the skill's course watched since try 2, then learn.aligngrad.com.
+    const { state, retakeAt } = (await getTestTries(req.user.id, [skillName])).get(skillKey(skillName));
+    if (state === 'learnMore') {
+      return res.status(403).json({ error: `You’ve used your ${skillName} tests. Learn more on learn.aligngrad.com.`, state, learnUrl: LEARN_URL });
+    }
+    if (state === 'needsVideo') {
+      return res.status(403).json({ error: `Watch a ${skillName} video to unlock your last try.`, state, retakeAt });
+    }
+    if (state === 'wait') {
       const when = retakeAt.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
       return res.status(429).json({ error: `You took the ${skillName} test recently. You can take it again on ${when}.`, retakeAt });
     }

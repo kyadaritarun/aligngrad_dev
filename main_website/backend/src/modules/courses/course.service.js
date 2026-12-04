@@ -3,6 +3,8 @@ const path = require('path');
 const crypto = require('crypto');
 const { prisma } = require('../../infrastructure/database');
 const env = require('../../config/env');
+const { skillsAwaitingVideo } = require('../students/testTries');
+const { hasCountableVideo } = require('./courseSkills');
 
 // Courses are written by the admin portal (admin_ws). This service only serves them
 // to candidates: published courses, lessons without S3 keys or quiz answers, signed
@@ -101,14 +103,8 @@ const WATCHED_TO_COMPLETE = 0.5;
 const MAX_REPORT_SECONDS = 30; // the most watch time one report can add
 const SPEED_ALLOWANCE = 2.5; // media seconds that can be played per real second (2x speed, plus slack)
 const MAX_VIDEO_SECONDS = 12 * 3600;
-const YOUTUBE_LINK = /(?:youtu\.be\/|v\/|embed\/|watch\?v=|&v=)([A-Za-z0-9_-]{11})/;
-
-// An uploaded video (ours or a direct link): the only kind whose playback the server can count.
-function hasCountableVideo(lesson) {
-  if (String(lesson?.videoKey || '').trim()) return true;
-  const url = String(lesson?.videoUrl || '').trim();
-  return Boolean(url) && !YOUTUBE_LINK.test(url);
-}
+// hasCountableVideo (an uploaded video, the only kind whose playback the server can count) lives in
+// courseSkills.js, shared with the skill test tries.
 const hasQuiz = (lesson) => quizQuestions(lesson).length > 0;
 
 const progressOf = (enrollment, lessonId) => ({ watchedSeconds: 0, durationSeconds: 0, quizAnswered: false, ...(enrollment?.lessonProgress?.[lessonId] || {}) });
@@ -194,20 +190,30 @@ async function markLessonProgress(userId, courseId, lessonId) {
  * Adds watch time reported by the player: `seconds` of the video played since its last report and the
  * video's length. One report adds at most MAX_REPORT_SECONDS and no more than the real time since the
  * last report allows (SPEED_ALLOWANCE), so the number can't simply be claimed.
+ * The same time also goes to `retestSeconds[skill]` for each skill the course teaches that is at its
+ * 2nd test try: a full video watched now unlocks the 3rd try (students/testTries.js). Rewatching a
+ * finished lesson counts too.
  */
 async function reportWatchTime(userId, courseId, lessonId, { seconds, duration } = {}) {
-  const { lesson } = await findLesson(courseId, lessonId);
+  const { course, lesson } = await findLesson(courseId, lessonId);
   if (!hasCountableVideo(lesson)) throw httpError(400, 'This lesson has no video to time.');
   const played = Number(seconds);
   const length = Number(duration);
   if (!Number.isFinite(played) || played < 0 || !Number.isFinite(length) || length < 1 || length > MAX_VIDEO_SECONDS) {
     throw httpError(400, 'Send the seconds watched and the length of the video.');
   }
+  const retestSkills = await skillsAwaitingVideo(userId, course);
   const now = Date.now();
   return recordProgress(userId, courseId, lesson, (progress) => {
     const since = progress.lastReportAt ? Math.max(0, (now - Date.parse(progress.lastReportAt)) / 1000) : MAX_REPORT_SECONDS;
     const credit = Math.min(played, MAX_REPORT_SECONDS, since * SPEED_ALLOWANCE + 1);
-    return { watchedSeconds: progress.watchedSeconds + credit, durationSeconds: Math.round(length), lastReportAt: new Date(now).toISOString() };
+    const change = { watchedSeconds: progress.watchedSeconds + credit, durationSeconds: Math.round(length), lastReportAt: new Date(now).toISOString() };
+    if (retestSkills.length > 0) {
+      const retestSeconds = { ...(progress.retestSeconds || {}) };
+      for (const key of retestSkills) retestSeconds[key] = (Number(retestSeconds[key]) || 0) + credit;
+      change.retestSeconds = retestSeconds;
+    }
+    return change;
   });
 }
 

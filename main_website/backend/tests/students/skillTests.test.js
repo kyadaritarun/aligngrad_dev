@@ -9,6 +9,9 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { prisma, isMock } = require('../../src/infrastructure/database');
 const controller = require('../../src/modules/students/student.controller');
+// This file starts Python more than twice to test the wait alone; the 2-tries rule
+// (tests/students/testTries.test.js) is kept out by counting tries only from a year ahead.
+require('../../src/config/env').SKILL_TEST_TRIES_FROM = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
 
 function fakeRes() {
   return {

@@ -113,6 +113,11 @@ export default function CoursesPage() {
           <div className="min-w-0">
             <div className="font-semibold">{course.title}</div>
             <div className="truncate text-xs text-muted">{[course.category, course.instructor].filter(Boolean).join(' · ')}</div>
+            {course.tags?.length > 0 && (
+              <div className="max-w-xs truncate text-xs text-muted" title={course.tags.join(', ')}>
+                Skills: {course.tags.join(', ')}
+              </div>
+            )}
           </div>
         </div>
       )

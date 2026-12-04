@@ -20,8 +20,8 @@ const chip = (on) =>
 /**
  * Candidate Learn page (design: candidate_course_design/Web — learn): the skills one
  * test away from a job (pills; the chosen one's courses come first), the video courses
- * the admin publishes, and the course player. `focus` ({ skill }) is a new object each
- * time another page opens Learn.
+ * the admin publishes, and the course player. `focus` ({ skill, unlock }) is a new object each
+ * time another page opens Learn; `unlock` notes that a full video of the skill unlocks its last test try.
  */
 export default function LearnPage({ profile, jobs = [], token, focus, onTakeTest }) {
   const [courses, setCourses] = useState([]);
@@ -60,7 +60,7 @@ export default function LearnPage({ profile, jobs = [], token, focus, onTakeTest
   const query = search.trim().toLowerCase();
   const shown = courses
     .filter((course) => category === 'All' || course.category === category)
-    .filter((course) => !query || [course.title, course.description, course.category].join(' ').toLowerCase().includes(query))
+    .filter((course) => !query || [course.title, course.description, course.category, ...(course.tags || [])].join(' ').toLowerCase().includes(query))
     .map((course) => ({ ...course, picked: Boolean(active) && teaches(course, active.name) }))
     .sort((a, b) => b.picked - a.picked);
   const noneForSkill = active && courses.length > 0 && !courses.some((course) => teaches(course, active.name));
@@ -111,6 +111,12 @@ export default function LearnPage({ profile, jobs = [], token, focus, onTakeTest
               Ready? {active.score > 0 ? 'Retake' : 'Take'} the {active.name} test
             </button>
           </div>
+        )}
+
+        {focus?.unlock && focus.skill && (
+          <p role="status" className="m-0 rounded-[12px] bg-[#FFF3E0] px-4 py-3 font-semibold text-[#8A3F06]">
+            Watch one full {focus.skill} video to unlock your last {focus.skill} test.
+          </p>
         )}
 
         <section aria-labelledby="videos" className="flex flex-col gap-3">
@@ -172,6 +178,17 @@ export default function LearnPage({ profile, jobs = [], token, focus, onTakeTest
                   <div className="flex flex-1 flex-col gap-1.5 p-4">
                     <h3 className={`m-0 text-[16.5px] font-bold ${INK}`}>{course.title}</h3>
                     <p className={`m-0 line-clamp-2 ${BODY}`}>{course.description}</p>
+                    {course.tags?.length > 0 && (
+                      // The skills the admin tagged the course with (admin_ws course form).
+                      <ul aria-label="Skills" className="m-0 flex list-none flex-wrap gap-1.5 p-0">
+                        {course.tags.slice(0, 3).map((tag) => (
+                          <li key={tag} className="rounded-full bg-[#E8EEFF] px-2.5 py-0.5 text-[12.5px] font-semibold text-[#0B3FA8]">
+                            {tag}
+                          </li>
+                        ))}
+                        {course.tags.length > 3 && <li className={`px-1 py-0.5 text-[12.5px] font-semibold ${MUTED}`}>+{course.tags.length - 3}</li>}
+                      </ul>
+                    )}
                     <span className={`text-[14px] ${MUTED}`}>
                       {course.lessonCount} lesson{course.lessonCount === 1 ? '' : 's'}
                     </span>

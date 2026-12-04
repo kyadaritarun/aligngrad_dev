@@ -21,11 +21,26 @@ const UPDATABLE_COURSE_COLUMNS = {
   modules: { cast: 'jsonb' }
 };
 
-// "Course"."tags" is a text[] column.
-function toTagArray(tags) {
-  if (tags === undefined || tags === null) return [];
-  return Array.isArray(tags) ? tags : [tags];
+// "Course"."tags" (text[]) holds the skills the course teaches (2026-12-04, set on the course form).
+// The main site matches courses to a skill by title, category and these tags: the Courses page
+// filter and the skill test tries (a full video of a course for the skill unlocks the last try).
+const MAX_SKILL_TAGS = 10;
+const MAX_SKILL_TAG_LENGTH = 60;
+
+/** Trimmed, without blanks or case duplicates (first spelling kept) → { value } or { error }. */
+function cleanSkillTags(tags) {
+  if (tags === undefined || tags === null) return { value: [] };
+  const value = [];
+  for (const raw of Array.isArray(tags) ? tags : [tags]) {
+    const name = String(raw ?? '').trim();
+    if (!name || value.some((tag) => tag.toLowerCase() === name.toLowerCase())) continue;
+    if (name.length > MAX_SKILL_TAG_LENGTH) return { error: `Keep each skill under ${MAX_SKILL_TAG_LENGTH} characters.` };
+    value.push(name);
+  }
+  if (value.length > MAX_SKILL_TAGS) return { error: `Use up to ${MAX_SKILL_TAGS} skills.` };
+  return { value };
 }
+exports._cleanSkillTags = cleanSkillTags;
 
 // Read-modify-write of the "modules" JSONB column inside a transaction, with the
 // Course row locked (SELECT ... FOR UPDATE) so concurrent module/lesson edits
@@ -174,6 +189,8 @@ exports.createCourse = async (req, res, next) => {
     if (!title || !description) {
       return res.status(400).json({ success: false, error: 'Title and description are required' });
     }
+    const skills = cleanSkillTags(tags);
+    if (skills.error) return res.status(400).json({ success: false, error: skills.error });
 
     const { rows: [course] } = await db.query(
       `INSERT INTO "Course"
@@ -188,7 +205,7 @@ exports.createCourse = async (req, res, next) => {
         thumbnailUrl || null,
         thumbnailKey || null,
         isPublished !== undefined && isPublished !== null ? isPublished : true,
-        toTagArray(tags)
+        skills.value
       ]
     );
 
@@ -224,7 +241,11 @@ exports.updateCourse = async (req, res, next) => {
     for (const [column, { cast }] of Object.entries(UPDATABLE_COURSE_COLUMNS)) {
       if (!Object.prototype.hasOwnProperty.call(req.body || {}, column)) continue;
       let value = req.body[column];
-      if (column === 'tags') value = toTagArray(value);
+      if (column === 'tags') {
+        const skills = cleanSkillTags(value);
+        if (skills.error) return res.status(400).json({ success: false, error: skills.error });
+        value = skills.value;
+      }
       if (cast === 'jsonb') value = JSON.stringify(value);
       values.push(value);
       assignments.push(`"${column}" = $${values.length}${cast ? `::${cast}` : ''}`);

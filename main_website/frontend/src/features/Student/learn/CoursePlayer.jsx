@@ -178,7 +178,9 @@ export default function CoursePlayer({ courseId, token, onBack }) {
     if (Number.isFinite(video.duration) && video.duration > 0) current.duration = video.duration;
     const step = video.currentTime - (current.last ?? video.currentTime);
     current.last = video.currentTime;
-    if (!current.duration || course.enrollment.completedLessonIds.includes(lessonId)) return;
+    // Finished lessons keep counting: a skill's 3rd test try unlocks with a full video watched after
+    // its 2nd try (server: students/testTries.js), and that can be a lesson watched before.
+    if (!current.duration) return;
     if (!video.paused && !video.seeking && step > 0 && step <= MAX_JUMP) current.pending += step;
     const saved = course.enrollment.lessonProgress?.[lessonId]?.watchedSeconds || 0;
     setWatched(Math.min(100, Math.floor(((saved + current.pending) / current.duration) * 100)));

@@ -1,12 +1,13 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Image as ImageIcon, Upload } from 'lucide-react';
 import { adminApi } from '../../api/adminApi.js';
 import Button from '../../components/ui/Button.jsx';
 import Field, { inputClass } from '../../components/ui/Field.jsx';
 import Drawer from '../../components/ui/Drawer.jsx';
 import Notice from '../../components/ui/Notice.jsx';
+import SkillNamesField from '../../components/ui/SkillNamesField.jsx';
 import { safeUrl } from '../../utils/format.js';
-import { courseToForm, emptyCourseForm, unwrap } from './courseModel.js';
+import { MAX_COURSE_SKILLS, courseSkillsFromForm, courseToForm, emptyCourseForm, unwrap } from './courseModel.js';
 import useFileUpload from './useFileUpload.js';
 
 /** Create (course = null) or edit a course, in a drawer on the right. `onSaved(course, 'created' | 'updated')`. */
@@ -18,6 +19,20 @@ export default function CourseFormModal({ course, onClose, onSaved }) {
   const [error, setError] = useState('');
   const thumbnail = useFileUpload({ folder: 'course-thumbnails', fallbackType: 'image/jpeg' });
   const set = (patch) => setForm((current) => ({ ...current, ...patch }));
+  const [skillNames, setSkillNames] = useState([]); // question-bank skill names, offered as suggestions
+  const [skillsError, setSkillsError] = useState(''); // shown under the Skills field, where the admin is looking
+
+  useEffect(() => {
+    let current = true;
+    adminApi
+      .getCareerSkillNames()
+      .then((data) => current && setSkillNames(data.skills || []))
+      // Suggestions only: the field still takes typed skills without them.
+      .catch((err) => console.error('[courses] skill suggestions failed:', err));
+    return () => {
+      current = false;
+    };
+  }, []);
 
   const pickThumbnail = async (event) => {
     const file = event.target.files[0];
@@ -29,10 +44,14 @@ export default function CourseFormModal({ course, onClose, onSaved }) {
 
   const submit = async (event) => {
     event.preventDefault();
+    const skills = courseSkillsFromForm(form.tags);
+    setSkillsError(skills.error || '');
+    if (skills.error) return;
     setSaving(true);
     setError('');
     try {
-      const response = editing ? await adminApi.updateCourse(course.id, form) : await adminApi.createCourse(form);
+      const payload = { ...form, tags: skills.value };
+      const response = editing ? await adminApi.updateCourse(course.id, payload) : await adminApi.createCourse(payload);
       onSaved(unwrap(response, 'Something went wrong. Please try again.').course, editing ? 'updated' : 'created');
     } catch (err) {
       setError(err.message || 'Failed to save the course.');
@@ -74,6 +93,18 @@ export default function CourseFormModal({ course, onClose, onSaved }) {
             <input value={form.instructor} onChange={(e) => set({ instructor: e.target.value })} className={inputClass} />
           </Field>
         </div>
+        <SkillNamesField
+          names={form.tags}
+          onChange={(tags) => {
+            set({ tags });
+            setSkillsError('');
+          }}
+          error={skillsError}
+          suggestions={skillNames}
+          max={MAX_COURSE_SKILLS}
+          legend="Skills this course teaches"
+          hint="Students find the course under these skills, and its videos unlock their last test try. Pick names from the suggestions so they match the tests."
+        />
 
         <div>
           <span className="mb-1.5 block text-[13px] font-semibold text-ink-2">Thumbnail image</span>

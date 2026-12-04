@@ -462,7 +462,7 @@ export default function StudentLayout({ user, token, activeTab, setActiveTab, ta
       setGigsFocus({ view: options.view === 'mine' ? 'mine' : 'browse' });
     }
     if (tabId === 'courses') {
-      setLearnFocus({ skill: options.skill || '' });
+      setLearnFocus({ skill: options.skill || '', unlock: Boolean(options.unlock) });
     }
     if (tabId === 'profile') {
       setProfileFocus({ section: options.section || '' });

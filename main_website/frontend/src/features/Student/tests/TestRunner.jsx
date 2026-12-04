@@ -8,6 +8,30 @@ import { ConfirmDialog, ErrorBanner, Spinner } from '../profile/ui';
 import { companyOf, initialOf, payText, placeText, tileColor } from '../home/homeData';
 import { PASS_MARK, TEST_MINUTES, clock, focusTopics, formatShortDate, looksLikeCode, parseQuestion, retakeText } from './testsData';
 
+// A skill whose tries are used up for now (server: students/testTries.js) → { state, message, learnUrl }, else null.
+function lockOf(state, skill, learnUrl = '') {
+  if (state === 'needsVideo') return { state, message: `Watch a ${skill} video to unlock your last try.`, learnUrl };
+  if (state === 'learnMore') return { state, message: `You’ve used your ${skill} tests. Learn more on learn.aligngrad.com.`, learnUrl };
+  return null;
+}
+
+/** What a locked skill offers instead of a retake: Courses for the video, or learn.aligngrad.com. */
+function LockAction({ lock, skill, goToTab, className }) {
+  if (lock.state === 'needsVideo') {
+    return (
+      <button type="button" onClick={() => goToTab?.('courses', { skill, unlock: true })} className={className}>
+        <GraduationCap aria-hidden="true" className="size-4" /> Go to Courses
+      </button>
+    );
+  }
+  if (!lock.learnUrl) return null;
+  return (
+    <a href={lock.learnUrl} target="_blank" rel="noopener noreferrer" className={className}>
+      Learn more on learn.aligngrad.com
+    </a>
+  );
+}
+
 const PANEL = 'rounded-[16px] border border-[#E1E5F2] bg-white shadow-[0_1px_2px_rgba(14,27,61,0.04),0_8px_24px_-18px_rgba(14,27,61,0.25)]';
 const WARN_MS = 5 * 60 * 1000;
 // The theme maps font-mono to Geist, so code in questions names a real code font.
@@ -48,12 +72,17 @@ function CodeBlock({ lang, code }) {
  * A skill can be tested once every `retakeDays` (server: SKILL_TEST_RETAKE_DAYS), counted from
  * when a test is started; `retakeAt` is when this skill opens again (null = it's open now).
  */
-export default function TestRunner({ test, previous, testedAt, retakeAt = null, retakeDays = 0, token, jobs, sidebarExpanded, onClose, onFinished, onOpenJob, goToTab }) {
+export default function TestRunner({ test, previous, testedAt, retakeAt = null, retakeDays = 0, tries = null, learnUrl = '', token, jobs, sidebarExpanded, onClose, onFinished, onOpenJob, goToTab }) {
   const skill = test.skill;
   const [stage, setStage] = useState('intro'); // intro | loading | asking | done
   const [error, setError] = useState('');
   const [unavailable, setUnavailable] = useState(false);
   const [waitUntil, setWaitUntil] = useState(retakeAt); // set: no new test of this skill before then
+  // The skill's tries are used up for now (server: students/testTries.js): needsVideo or learnMore.
+  // Worked out from the latest skills data (it clears once a video unlocks the last try), unless the
+  // server refused a start in this screen.
+  const [refusal, setRefusal] = useState(null);
+  const locked = refusal || lockOf(tries?.state, skill, learnUrl);
   const [quiz, setQuiz] = useState(null); // { sessionId, questions, startedAt, before }
   const [answers, setAnswers] = useState([]);
   const [index, setIndex] = useState(0);
@@ -97,6 +126,11 @@ export default function TestRunner({ test, previous, testedAt, retakeAt = null, 
         if (res.status === 502) setUnavailable(true);
         // 429 with retakeAt = this skill was tested recently (a plain 429 is the rate limit).
         else if (res.status === 429 && body.retakeAt) setWaitUntil(body.retakeAt);
+        // 403 with a state = 2 tries used: a full video unlocks the last one, or none are left.
+        else if (res.status === 403 && lockOf(body.state, skill, body.learnUrl)) {
+          setRefusal({ ...lockOf(body.state, skill, body.learnUrl), message: body.error || lockOf(body.state, skill).message });
+          if (body.retakeAt) setWaitUntil(body.retakeAt);
+        }
         else setError(res.ok ? SERVER_MESSAGE : body.error || SERVER_MESSAGE);
         setStage('intro');
         return;
@@ -191,17 +225,26 @@ export default function TestRunner({ test, previous, testedAt, retakeAt = null, 
           <Point icon={<Clock className="size-4" />} title={`${TEST_MINUTES} minutes`} note="The clock starts when you press Start" tone="bg-[#FFF3E0] text-[#8A3F06]" />
           {previous > 0 && <Point icon={<AlertCircle className="size-4" />} title={`Your new score replaces ${previous}/10`} note="Even if it’s lower" tone="bg-[#FFF1E8] text-[#9A3412]" />}
           <Point icon={<Check className="size-4" />} title={`${PASS_MARK} or more right is verified`} note="Recruiters see verified scores" tone="bg-[#E8EEFF] text-[#0B3FA8]" />
-          {retakeDays > 0 && <Point icon={<Clock className="size-4" />} title={`One ${skill} test every ${retakeDays} ${retakeDays === 1 ? 'day' : 'days'}`} note="Pressing Start uses your try, even if you don’t submit" tone="bg-[#FFF1E8] text-[#9A3412]" />}
+          <Point icon={<Clock className="size-4" />} title="2 tries, then 1 more after a full video" note={retakeDays > 0 ? `${retakeDays} ${retakeDays === 1 ? 'day' : 'days'} between tries · pressing Start uses a try` : 'Pressing Start uses a try'} tone="bg-[#FFF1E8] text-[#9A3412]" />
         </ul>
         <p className={`m-0 rounded-[12px] bg-[#F4F6FE] px-4 py-3 ${BODY}`}>Find a quiet place and do it on your own. Interviewers ask about these skills too.</p>
         <ErrorBanner message={error} />
         {unavailable && <p className="m-0 rounded-[12px] bg-[#FFF3E0] px-4 py-3 font-semibold text-[#8A3F06]">A {skill} test isn’t ready yet. Keep {skill} on your profile as a self-rated skill for now.</p>}
-        {!unavailable && waitUntil && <p className="m-0 rounded-[12px] bg-[#FFF3E0] px-4 py-3 font-semibold text-[#8A3F06]">You took the {skill} test recently. You can take it again on {retakeText(waitUntil)}.</p>}
+        {!unavailable && !locked && waitUntil && <p className="m-0 rounded-[12px] bg-[#FFF3E0] px-4 py-3 font-semibold text-[#8A3F06]">You took the {skill} test recently. You can take it again on {retakeText(waitUntil)}.</p>}
+        {locked && (
+          <p role="status" className="m-0 rounded-[12px] bg-[#FFF3E0] px-4 py-3 font-semibold text-[#8A3F06]">
+            {locked.message}
+            {locked.state === 'needsVideo' && waitUntil && ` It opens on ${retakeText(waitUntil)} at the earliest.`}
+          </p>
+        )}
         <div className="flex flex-wrap justify-end gap-2.5">
-          <button type="button" onClick={() => goToTab?.('courses', { skill })} className={`${SECONDARY} h-12 px-5`}>
-            <GraduationCap aria-hidden="true" className="size-4" /> Learn {skill} first
-          </button>
-          {!unavailable && !waitUntil && (
+          {locked?.state !== 'needsVideo' && (
+            <button type="button" onClick={() => goToTab?.('courses', { skill })} className={`${SECONDARY} h-12 px-5`}>
+              <GraduationCap aria-hidden="true" className="size-4" /> Learn {skill} first
+            </button>
+          )}
+          {locked && <LockAction lock={locked} skill={skill} goToTab={goToTab} className={`${PRIMARY} h-12 px-7 text-[16px]!`} />}
+          {!unavailable && !waitUntil && !locked && (
             <button type="button" onClick={start} disabled={stage === 'loading'} className={`${PRIMARY} h-12 px-7 text-[16px]!`}>
               {stage === 'loading' && <Spinner />}
               {stage === 'loading' ? 'Getting your questions…' : 'Start test'}
@@ -297,7 +340,12 @@ export default function TestRunner({ test, previous, testedAt, retakeAt = null, 
           {expired && (
             <div className="flex flex-col gap-2 rounded-[12px] bg-[#FFF3E0] px-3.5 py-3">
               <span className="font-semibold text-[#8A3F06]">Time’s up for this test.</span>
-              {waitUntil ? (
+              {locked ? (
+                <>
+                  <span className="text-[14px] text-[#8A3F06]">{locked.message}</span>
+                  <LockAction lock={locked} skill={skill} goToTab={goToTab} className={`${SECONDARY} h-9 self-start px-3 text-[14px]!`} />
+                </>
+              ) : waitUntil ? (
                 <span className="text-[14px] text-[#8A3F06]">You can take it again on {retakeText(waitUntil)}.</span>
               ) : (
                 <button type="button" onClick={restart} className={`${SECONDARY} h-9 self-start px-3 text-[14px]!`}>
@@ -401,18 +449,26 @@ export default function TestRunner({ test, previous, testedAt, retakeAt = null, 
                 </div>
               )}
 
+              {locked && (
+                <p role="status" className="m-0 rounded-[12px] bg-[#FFF3E0] px-4 py-3 font-semibold text-[#8A3F06]">
+                  {locked.message}
+                  {locked.state === 'needsVideo' && waitUntil && ` It opens on ${retakeText(waitUntil)} at the earliest.`}
+                </p>
+              )}
               <div className="flex flex-wrap gap-2">
                 <button type="button" onClick={onClose} className={`${PRIMARY} h-11 px-5`}>
                   Back to skills
                 </button>
-                {waitUntil ? (
+                {locked ? (
+                  <LockAction lock={locked} skill={skill} goToTab={goToTab} className={`${SECONDARY} h-11 px-4`} />
+                ) : waitUntil ? (
                   <span className={`self-center text-[14px] ${MUTED}`}>Retake on {retakeText(waitUntil)}</span>
                 ) : (
                   <button type="button" onClick={restart} className={`${SECONDARY} h-11 px-4`}>
                     <RotateCcw aria-hidden="true" className="size-4" /> Retake test
                   </button>
                 )}
-                {!result.passed && (
+                {!result.passed && locked?.state !== 'needsVideo' && (
                   <button type="button" onClick={() => goToTab?.('courses', { skill })} className={`${SECONDARY} h-11 px-4`}>
                     <GraduationCap aria-hidden="true" className="size-4" /> Learn {skill}
                   </button>

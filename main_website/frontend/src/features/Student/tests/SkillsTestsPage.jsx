@@ -29,6 +29,35 @@ function Bar({ score, need, tone = 'bg-[linear-gradient(90deg,#0167F6,#6378F9)]'
 }
 
 /**
+ * A skill's test button, by its tries (server: students/testTries.js): the test itself (`children`,
+ * `onTest`), a video to watch on Courses to unlock the last try, or learn.aligngrad.com once the
+ * tries are used. `short` keeps the text small for the skills table.
+ */
+function TestButton({ name, info, onTest, goToTab, label, className, short = false, children }) {
+  const state = info?.tries?.state;
+  if (state === 'learnMore' && info.learnUrl) {
+    return (
+      <a href={info.learnUrl} target="_blank" rel="noopener noreferrer" aria-label={`Learn more about ${name} on learn.aligngrad.com (opens in a new tab)`} className={className}>
+        {short ? 'Learn more' : 'Learn more on learn.aligngrad.com'}
+      </a>
+    );
+  }
+  if (state === 'needsVideo') {
+    const text = `Watch a ${name} video to unlock your last try`;
+    return (
+      <button type="button" onClick={() => goToTab?.('courses', { skill: name, unlock: true })} aria-label={text} className={className}>
+        {short ? 'Watch a video' : text}
+      </button>
+    );
+  }
+  return (
+    <button type="button" onClick={onTest} aria-label={label} className={className}>
+      {children}
+    </button>
+  );
+}
+
+/**
  * Candidate Skills & tests (design: candidate_test_design/Web — skills and tests):
  * skills one test away from a job, tested skills with the jobs they meet, self-rated
  * skills (no test yet), tests to take next, and the test itself (TestRunner).
@@ -64,8 +93,10 @@ export default function SkillsTestsPage({ profile, techSkills = [], loading, job
   };
   const current = test ? skills.find((skill) => skill.name.toLowerCase() === test.skill.toLowerCase()) : null;
   const currentInfo = test ? techSkills.find((skill) => skill.name.toLowerCase() === test.skill.toLowerCase()) : null;
-  // When a skill's test opens again (set only while it's waiting; server: SKILL_TEST_RETAKE_DAYS).
-  const retakeAtOf = (name) => techSkills.find((skill) => skill.name.toLowerCase() === name.toLowerCase())?.retakeAt || null;
+  // A skill's test info from the server: retakeAt (set only while it's waiting; SKILL_TEST_RETAKE_DAYS),
+  // tries { state, used, max } and learnUrl.
+  const infoOf = (name) => techSkills.find((skill) => skill.name.toLowerCase() === name.toLowerCase()) || null;
+  const retakeAtOf = (name) => infoOf(name)?.retakeAt || null;
 
   const saveRating = async (name, value) => {
     setSaving(name);
@@ -108,9 +139,9 @@ export default function SkillsTestsPage({ profile, techSkills = [], loading, job
                       </div>
                       <Bar score={gap.score} need={gap.need} tone="bg-[#E0782F]" label={`${gap.name}: ${gap.score} out of 10, ${gap.need} needed`} />
                       <div className="flex gap-2">
-                        <button type="button" onClick={() => open(gap.name, { need: gap.need, opens: gap.opens })} className={`${PRIMARY} h-10 flex-1`}>
+                        <TestButton name={gap.name} info={infoOf(gap.name)} onTest={() => open(gap.name, { need: gap.need, opens: gap.opens })} goToTab={goToTab} className={`${PRIMARY} h-10 flex-1`}>
                           {retakeAtOf(gap.name) ? `Retake on ${formatShortDate(retakeAtOf(gap.name))}` : gap.score > 0 ? 'Retake test' : 'Take test'}
-                        </button>
+                        </TestButton>
                         <button type="button" onClick={() => goToTab?.('courses', { skill: gap.name })} className={`${SECONDARY} h-10 flex-1`}>
                           Learn first
                         </button>
@@ -179,9 +210,9 @@ export default function SkillsTestsPage({ profile, techSkills = [], loading, job
                           </span>
                           <span className={`hidden md:block ${MUTED}`}>{skill.testedAt ? formatShortDate(skill.testedAt) : '—'}</span>
                           <span className={`order-last col-span-2 text-[14px] md:order-none md:col-span-1 md:text-[15px] ${BODY}`}>{jobsLine(skill.name, wasTested ? score : 0, jobs)}</span>
-                          <button type="button" onClick={() => open(skill.name)} aria-label={skill.retakeAt ? `${skill.name} test opens again on ${formatShortDate(skill.retakeAt)}` : `${wasTested ? 'Retake' : 'Take'} ${skill.name} test`} className={`${LINK} justify-self-end text-[15px]`}>
+                          <TestButton short name={skill.name} info={skill} onTest={() => open(skill.name)} goToTab={goToTab} label={skill.retakeAt ? `${skill.name} test opens again on ${formatShortDate(skill.retakeAt)}` : `${wasTested ? 'Retake' : 'Take'} ${skill.name} test`} className={`${LINK} justify-self-end text-[15px]`}>
                             {skill.retakeAt ? `Retake on ${formatShortDate(skill.retakeAt)}` : wasTested ? 'Retake' : 'Take test'}
-                          </button>
+                          </TestButton>
                         </li>
                       );
                     })}
@@ -305,6 +336,8 @@ export default function SkillsTestsPage({ profile, techSkills = [], loading, job
           testedAt={currentInfo?.testedAt || null}
           retakeAt={currentInfo?.retakeAt || null}
           retakeDays={currentInfo?.retakeDays ?? techSkills[0]?.retakeDays ?? 0}
+          tries={currentInfo?.tries || null}
+          learnUrl={currentInfo?.learnUrl || ''}
           token={token}
           jobs={jobs}
           sidebarExpanded={sidebarExpanded}

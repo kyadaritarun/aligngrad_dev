@@ -17,7 +17,8 @@ export const emptyCourseForm = () => ({
   instructor: 'AlignGrad Academy',
   thumbnailUrl: '',
   thumbnailKey: '',
-  isPublished: true
+  isPublished: true,
+  tags: ['']
 });
 
 export const courseToForm = (course) => ({
@@ -27,8 +28,28 @@ export const courseToForm = (course) => ({
   instructor: course.instructor || '',
   thumbnailUrl: course.thumbnailUrl || '',
   thumbnailKey: course.thumbnailKey || '',
-  isPublished: course.isPublished !== false
+  isPublished: course.isPublished !== false,
+  tags: course.tags?.length ? [...course.tags] : ['']
 });
+
+// The skills a course teaches (2026-12-04), saved in its `tags`. The main site lists the course
+// under these skills on Courses, and its videos count toward a skill's last test try.
+export const MAX_COURSE_SKILLS = 10;
+const MAX_SKILL_LENGTH = 60;
+
+/** The form's skill rows → { value: names } (none is fine) or { error } for a duplicate or too many. */
+export function courseSkillsFromForm(rows) {
+  const value = [];
+  for (const raw of rows || []) {
+    const name = String(raw ?? '').trim();
+    if (!name) continue;
+    if (name.length > MAX_SKILL_LENGTH) return { error: `Keep each skill under ${MAX_SKILL_LENGTH} characters.` };
+    if (value.some((skill) => skill.toLowerCase() === name.toLowerCase())) return { error: `“${name}” is listed twice.` };
+    value.push(name);
+  }
+  if (value.length > MAX_COURSE_SKILLS) return { error: `Use up to ${MAX_COURSE_SKILLS} skills.` };
+  return { value };
+}
 
 export const isPublished = (course) => course?.isPublished !== false;
 

@@ -5,6 +5,16 @@ ensureDatabaseUrl(); // DATABASE_URL from DB_HOST/DB_NAME/DB_USER/DB_PASSWORD/DB
 
 const isProd = process.env.NODE_ENV === 'production';
 
+// SKILL_TEST_TRIES_FROM: the day the 2-tries rule shipped, unless .env names another date.
+const DEFAULT_TRIES_FROM = '2026-12-05T00:00:00+05:30';
+function triesFrom(value) {
+  if (value === undefined || String(value).trim() === '') return new Date(DEFAULT_TRIES_FROM);
+  const date = new Date(String(value).trim());
+  if (!Number.isNaN(date.getTime())) return date;
+  console.warn(`[config] SKILL_TEST_TRIES_FROM is not a date; using ${DEFAULT_TRIES_FROM}`);
+  return new Date(DEFAULT_TRIES_FROM);
+}
+
 // Fail-fast in production mode: critical variables must be explicitly defined and not use fallbacks
 if (isProd) {
   const critical = ['DATABASE_URL', 'JWT_SECRET', 'CLIENT_URL', 'AWS_ACCESS_KEY_ID', 'AWS_SECRET_ACCESS_KEY', 'S3_BUCKET_NAME'];
@@ -82,6 +92,10 @@ const env = {
   SKILL_TEST_RETAKE_DAYS: Number.isNaN(parseInt(process.env.SKILL_TEST_RETAKE_DAYS, 10))
     ? 7
     : Math.max(0, parseInt(process.env.SKILL_TEST_RETAKE_DAYS, 10)),
+  // Skill test tries (2026-12-04, modules/students/testTries.js) count tests started on or after
+  // this date: 2 per skill, a 3rd after a full video of the skill's course, then learn.aligngrad.com.
+  // Older tests still count for the SKILL_TEST_RETAKE_DAYS wait. Any date Date() reads.
+  SKILL_TEST_TRIES_FROM: triesFrom(process.env.SKILL_TEST_TRIES_FROM),
   // Days between changes to a candidate's declared skills (adding, removing or re-rating one on
   // their profile). Skill tests don't count, and a new profile's first list is free.
   // 0 turns the limit off; missing or not a number → 30.

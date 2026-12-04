@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   COURSE_TABS,
   buildQuiz,
+  courseSkillsFromForm,
   courseToForm,
   emptyCourseForm,
   emptyLessonForm,
@@ -175,4 +176,18 @@ test('emptyQuizForm is off with one blank question', () => {
   const form = emptyQuizForm();
   assert.equal(form.enabled, false);
   assert.equal(form.questions.length, 1);
+});
+
+test('a course form carries its skills, with one empty row when there are none', () => {
+  assert.deepEqual(emptyCourseForm().tags, ['']);
+  assert.deepEqual(courseToForm({ title: 'A', tags: ['SQL', 'Excel'] }).tags, ['SQL', 'Excel']);
+  assert.deepEqual(courseToForm({ title: 'A', tags: null }).tags, ['']);
+});
+
+test('courseSkillsFromForm allows none, refuses case duplicates and more than 10', () => {
+  assert.deepEqual(courseSkillsFromForm(['', ' ']).value, []);
+  assert.deepEqual(courseSkillsFromForm([' SQL ', 'Power BI']).value, ['SQL', 'Power BI']);
+  assert.match(courseSkillsFromForm(['SQL', 'sql']).error, /listed twice/);
+  assert.match(courseSkillsFromForm(Array.from({ length: 11 }, (_, i) => `S${i}`)).error, /up to 10/);
+  assert.match(courseSkillsFromForm(['x'.repeat(61)]).error, /60 characters/);
 });
