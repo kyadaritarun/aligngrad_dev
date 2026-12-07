@@ -60,18 +60,22 @@ function Item({ title, subtitle, aside, children }) {
  * them which test to retake and the score the job needs; the recruiter never sees their address.
  * Once per job and candidate.
  */
-function RetestInvite({ cand, job, bar, token }) {
+function RetestInvite({ cand, job, bar, token, onInvited }) {
   const [invitedAt, setInvitedAt] = useState(cand.retestInvitedAt || null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const effectiveInvitedAt = invitedAt || cand.retestInvitedAt || null;
   const send = async () => {
     setBusy(true);
     setError('');
     try {
       const res = await apiFetch(`/recruiter/candidates/${encodeURIComponent(cand.id)}/retest-invite`, { token, method: 'POST', json: { jobId: job.id } });
       const body = await res.json().catch(() => ({}));
-      if (res.ok || body.invitedAt) setInvitedAt(body.invitedAt || new Date().toISOString());
-      else setError(body.error || 'The invitation couldn’t be sent. Try again.');
+      if (res.ok || body.invitedAt) {
+        const at = body.invitedAt || new Date().toISOString();
+        setInvitedAt(at);
+        onInvited?.(cand.id, job.id, at);
+      } else setError(body.error || 'The invitation couldn’t be sent. Try again.');
     } catch {
       setError('The invitation couldn’t be sent. Check your connection.');
     }
@@ -82,8 +86,8 @@ function RetestInvite({ cand, job, bar, token }) {
       <span className="font-semibold text-[#023836]">
         One point short on {bar.skillName} ({bar.score} / {bar.minRating})
       </span>
-      {invitedAt ? (
-        <span className={`text-[13.5px] ${MUTED}`}>Invited to retake the {bar.skillName} test on {formatShortDate(invitedAt)}.</span>
+      {effectiveInvitedAt ? (
+        <span className={`text-[13.5px] ${MUTED}`}>Invited to retake the {bar.skillName} test on {formatShortDate(effectiveInvitedAt)}.</span>
       ) : (
         <>
           <span className={`text-[13.5px] ${MUTED}`}>They meet every other bar. We’ll email them to retake the {bar.skillName} test; you won’t see their address.</span>
@@ -137,7 +141,7 @@ function JobBars({ job, comparison }) {
  * Right-hand panel: everything the old dossier showed, in the new theme. A `limited` profile (the
  * plan's profile views are used up) shows its top half and a "Read More" to Plan & billing.
  */
-export default function CandidateDossier({ cand, job, token, onViewProfile, onPlayProjectVideo }) {
+export default function CandidateDossier({ cand, job, token, onViewProfile, onPlayProjectVideo, onRetestInvited }) {
   // Phone and email arrive masked; the eye shows them and the server records each look.
   const contact = useContactReveal(cand, { token, jobId: job?.id });
   if (!cand) {
@@ -181,7 +185,7 @@ export default function CandidateDossier({ cand, job, token, onViewProfile, onPl
 
       {job && cand.comparison && <JobBars job={job} comparison={cand.comparison} />}
       {job && token && oneShortBar(cand.comparison) && (
-        <RetestInvite key={`${cand.id}-${job.id}`} cand={cand} job={job} bar={oneShortBar(cand.comparison)} token={token} />
+        <RetestInvite key={`${cand.id}-${job.id}`} cand={cand} job={job} bar={oneShortBar(cand.comparison)} token={token} onInvited={onRetestInvited} />
       )}
 
       <div className="flex flex-col gap-1 rounded-[10px] bg-[#F4F8F6] p-3.5">

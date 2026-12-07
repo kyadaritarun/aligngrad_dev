@@ -102,14 +102,23 @@ export default function CandidatesPage({ jobs, token, setAlertConfig }) {
   };
   const facets = useCandidateFacets(token);
   const profiles = useCandidateProfiles(token);
+  const [retestInvites, setRetestInvites] = useState({});
 
   const results = search.items;
   const totalCount = facets.data?.total ?? 0;
   const active = results.find((cand) => candidateId(cand) === selectedId) || results[0] || null;
   const activeId = active ? candidateId(active) : null;
   const activeEntry = activeId ? profiles.entries[activeId] : null;
-  // The panel shows the full profile, with this search's comparison bars and match %.
-  const activeProfile = activeEntry?.data ? { ...activeEntry.data, comparison: active.comparison, matchScore: active.matchScore } : null;
+  const activeRetestKey = activeId && job?.id ? `${activeId}:${job.id}` : null;
+  // The panel shows the full profile, with this search's comparison bars, match %, and retest status.
+  const activeProfile = activeEntry?.data
+    ? {
+        ...activeEntry.data,
+        comparison: active.comparison,
+        matchScore: active.matchScore,
+        retestInvitedAt: (activeRetestKey && retestInvites[activeRetestKey]) || active.retestInvitedAt || null
+      }
+    : null;
   const isRecommendedOrder = filter.filters.sort === 'recommended' && filter.isUnfiltered && search.recommended;
   const loading = search.status === 'loading';
 
@@ -312,7 +321,16 @@ export default function CandidatesPage({ jobs, token, setAlertConfig }) {
                     <Loader2 className="size-4 animate-spin" aria-hidden="true" /> Loading {active.name ? `${active.name}’s` : 'the'} profile…
                   </section>
                 ) : (
-                  <CandidateDossier cand={activeProfile} job={job} token={token} onViewProfile={viewProfile} onPlayProjectVideo={setProjectVideo} />
+                  <CandidateDossier
+                    cand={activeProfile}
+                    job={job}
+                    token={token}
+                    onViewProfile={viewProfile}
+                    onPlayProjectVideo={setProjectVideo}
+                    onRetestInvited={(candId, jobId, invitedAt) =>
+                      setRetestInvites((prev) => ({ ...prev, [`${candId}:${jobId}`]: invitedAt }))
+                    }
+                  />
                 )}
               </div>
             </div>
