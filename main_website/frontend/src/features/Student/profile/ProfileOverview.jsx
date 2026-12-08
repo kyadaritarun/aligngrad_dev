@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Award, BadgeCheck, Briefcase, CheckCircle2, Code2, Download, ExternalLink, FileText, FolderGit2, GraduationCap, Lock, Pencil, Play, Plus, Sparkles, Star, Trophy, Video } from 'lucide-react';
+import { Award, BadgeCheck, Briefcase, Building2, CheckCircle2, Code2, Download, ExternalLink, FileText, FolderGit2, GraduationCap, Lock, Pencil, Play, Plus, Sparkles, Star, Trophy, Video } from 'lucide-react';
 import { cityName, eduLevelLabel, experienceTypeLabel, fullDate, initialOf, lines, monthRange, monthYear, parseHighSchool, skillHasTest, workModeLabel, workTypeLabel, yearRange } from './profileRules';
 import { PLATFORM_UNLOCK_PERCENT } from '../../../utils/profileCompleteness';
 import { BODY, CARD, GRADIENT, GRADIENT_X, HEADING_FONT, INK, MUTED, PAGE, PRIMARY, SECONDARY, SMALL, SOFT, TONES } from './profileTheme';
@@ -150,7 +150,7 @@ const ORDER = ['about', 'skills', 'projects', 'education', 'experience', 'certif
  * Read-only; edits open the About-you page or a dialog. `scrollTarget`
  * ({ id }) scrolls to a section when it changes (e.g. back from the edit page).
  */
-export default function ProfileOverview({ data, sectionItems, scrollTarget, completion, generalDone, videoDone, unlocked, isPremium, techSkills, generatingPdf, onAction, onEditItem, onPlayVideo, onDownloadResume, onSaveProfile, onNotify }) {
+export default function ProfileOverview({ data, user, sectionItems, scrollTarget, completion, generalDone, videoDone, unlocked, isPremium, techSkills, generatingPdf, onAction, onEditItem, onPlayVideo, onDownloadResume, onSaveProfile, onNotify }) {
   const [showAllTodo, setShowAllTodo] = useState(false);
   const [active, setActive] = useState('about');
   const barRef = useRef(null);
@@ -247,7 +247,9 @@ export default function ProfileOverview({ data, sectionItems, scrollTarget, comp
   const todo = [...completion.missingItems].filter((item) => TODO[item]).sort((a, b) => TODO_ORDER.indexOf(a) - TODO_ORDER.indexOf(b));
   const visibleTodo = showAllTodo ? todo : todo.slice(0, 4);
 
+  const candidateId = data.regNo || user?.regNo || '';
   const details = [
+    ['Candidate ID', candidateId],
     ['Username', data.username ? `@${data.username}` : ''],
     ['Email', data.email],
     ['Phone', data.phone],
@@ -420,33 +422,106 @@ export default function ProfileOverview({ data, sectionItems, scrollTarget, comp
       </SectionCard>
     ),
 
-    certificates: (
-      <SectionCard title="Certificates" icon={Award} tone="green" action={<AddButton onClick={() => onAction('certificate')} label="Add a certificate" />}>
-        {certificates.length === 0 ? (
-          <Empty text="Add courses and credentials you’ve completed." onAdd={() => onAction('certificate')} label="Add a certificate" />
-        ) : (
-          certificates.map((cert, index) => (
-            <Item key={index} title={cert.title} meta={[cert.org, monthYear(cert.startDate), cert.certNumber && `ID ${cert.certNumber}`].filter(Boolean).join(' · ')} onEdit={() => onEditItem('certificate', index)} editLabel={`Edit ${cert.title}`}>
-              {cert.description && <span className={`break-words ${BODY}`}>{cert.description}</span>}
-              {(safeHref(cert.link) || cert.attachment) && (
-                <span className="mt-1.5 flex flex-wrap gap-2">
-                  {safeHref(cert.link) && (
-                    <ActionLink href={safeHref(cert.link)} icon={ExternalLink}>
-                      View certificate
-                    </ActionLink>
-                  )}
-                  {/^data:(application\/pdf|image\/(png|jpeg|jpg|webp));base64,/.test(cert.attachment || '') && (
-                    <ActionLink href={cert.attachment} icon={FileText} download={attachmentName(cert)}>
-                      Download file
-                    </ActionLink>
-                  )}
-                </span>
+    certificates: (() => {
+      const indexed = certificates.map((cert, index) => ({ cert, index }));
+      const generalCerts = indexed.filter(({ cert }) => cert?.certType !== 'institution');
+      const institutionCerts = indexed.filter(({ cert }) => cert?.certType === 'institution');
+
+      const verificationBadge = (cert) => {
+        if (cert.verificationStatus === 'APPROVED') {
+          return (
+            <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-[#E3F5EE] px-2 py-0.5 align-middle text-[12px] font-bold text-[#0B5E41]">
+              <BadgeCheck aria-hidden="true" className="size-3.5" /> Verified Institution Student
+            </span>
+          );
+        }
+        if (cert.verificationStatus === 'REJECTED') {
+          return (
+            <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-[#FFF0EE] px-2 py-0.5 align-middle text-[12px] font-bold text-[#B42318]">
+              Verification rejected
+            </span>
+          );
+        }
+        return (
+          <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-[#FEF4E6] px-2 py-0.5 align-middle text-[12px] font-bold text-[#9A5300]">
+            Pending verification
+          </span>
+        );
+      };
+
+      const renderCertItem = ({ cert, index }, isPartner = false) => (
+        <Item
+          key={index}
+          title={cert.title}
+          meta={[isPartner ? cert.institutionName || cert.org : cert.org, monthYear(cert.startDate), cert.certNumber && `ID ${cert.certNumber}`].filter(Boolean).join(' · ')}
+          onEdit={() => onEditItem(isPartner ? 'institutionCertificate' : 'certificate', index)}
+          editLabel={`Edit ${cert.title}`}
+          badge={
+            isPartner ? (
+              <>
+                {(cert.institutionName || cert.org) && (
+                  <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-[#E8EEFF] px-2 py-0.5 align-middle text-[12px] font-bold text-[#0B3FA8]">
+                    <Building2 aria-hidden="true" className="size-3" /> {cert.institutionName || cert.org}
+                  </span>
+                )}
+                {verificationBadge(cert)}
+              </>
+            ) : null
+          }
+        >
+          {isPartner && cert.verificationStatus === 'REJECTED' && cert.verificationNote && (
+            <span className="rounded-[8px] border border-[#F3C5C0] bg-[#FFF5F4] px-2.5 py-1.5 text-[13px] font-medium text-[#8C1D14]">
+              Admin note: {cert.verificationNote}
+            </span>
+          )}
+          {cert.description && <span className={`break-words ${BODY}`}>{cert.description}</span>}
+          {(safeHref(cert.link) || cert.attachment) && (
+            <span className="mt-1.5 flex flex-wrap gap-2">
+              {safeHref(cert.link) && (
+                <ActionLink href={safeHref(cert.link)} icon={ExternalLink}>
+                  View certificate
+                </ActionLink>
               )}
-            </Item>
-          ))
-        )}
-      </SectionCard>
-    ),
+              {/^data:(application\/pdf|image\/(png|jpeg|jpg|webp));base64,/.test(cert.attachment || '') && (
+                <ActionLink href={cert.attachment} icon={FileText} download={attachmentName(cert)}>
+                  Download file
+                </ActionLink>
+              )}
+            </span>
+          )}
+        </Item>
+      );
+
+      return (
+        <div className="flex flex-col gap-5">
+          <SectionCard title="Certificates" icon={Award} tone="green" action={<AddButton onClick={() => onAction('certificate')} label="Add a certificate" />}>
+            {generalCerts.length === 0 ? (
+              <Empty text="Add courses and credentials you’ve completed." onAdd={() => onAction('certificate')} label="Add a certificate" />
+            ) : (
+              generalCerts.map((entry) => renderCertItem(entry, false))
+            )}
+          </SectionCard>
+
+          <SectionCard
+            title="Institution Certificates"
+            subtitle="Certificates from AlignGrad tie-up institutions"
+            icon={Building2}
+            tone="blue"
+            action={<AddButton onClick={() => onAction('institutionCertificate')} label="Add institution certificate" />}
+          >
+            {institutionCerts.length === 0 ? (
+              <Empty
+                text="Select your tie-up institution from learn.aligngrad and upload your institution certificate."
+                onAdd={() => onAction('institutionCertificate')}
+                label="Add institution certificate"
+              />
+            ) : (
+              institutionCerts.map((entry) => renderCertItem(entry, true))
+            )}
+          </SectionCard>
+        </div>
+      );
+    })(),
 
     activities: (
       <SectionCard title="Activities" icon={Trophy} tone="amber" action={<AddButton onClick={() => onAction('activity')} label="Add an activity" />}>

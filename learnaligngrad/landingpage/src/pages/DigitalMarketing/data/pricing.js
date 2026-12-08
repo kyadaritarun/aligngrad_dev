@@ -1,0 +1,60 @@
+export const plans = [
+  {
+    id: 'elearning',
+    name: 'E-Learning',
+    price: 9999,
+    currency: '₹',
+    cta: 'Enroll Now in E-Learning',
+    featured: false,
+    description: 'The full Digital Marketing course, tools, projects and certificate — at your own pace.',
+    features: [
+      'Full course access',
+      'Google Ads, GA4, Meta Ads, SEO, Canva, Mailchimp',
+      'Live campaign audits & capstone project',
+      'Core practical projects & ad swipe files',
+      'Course templates & growth playbooks',
+      'Certificate of completion',
+      'Self-paced online learning',
+    ],
+  },
+  {
+    id: 'live',
+    name: 'Live Sessions',
+    price: 19999,
+    currency: '₹',
+    cta: 'Enquire in Live Sessions',
+    featured: true,
+    badge: 'Most Preferred',
+    description: 'The complete Digital Marketing course, with live interactive mentor-led campaign labs.',
+    features: [
+      'Full course access',
+      'Google Ads, GA4, Meta Ads, SEO, Canva, Mailchimp',
+      'Live campaign audits & capstone project',
+      'Core practical projects & ad swipe files',
+      'Course templates & growth playbooks',
+      'Certificate of completion',
+      'Live interactive mentor campaign labs',
+    ],
+  },
+  {
+    id: 'campus',
+    name: 'Campus Immersion Program',
+    price: 49999,
+    currency: '₹',
+    cta: 'Enquire in Campus Immersion',
+    featured: false,
+    description: 'In-person classroom learning on campus with dedicated placement support.',
+    features: [
+      'Full course access',
+      'Google Ads, GA4, Meta Ads, SEO, Canva, Mailchimp',
+      'Live campaign audits & capstone project',
+      'Core practical projects & ad swipe files',
+      'In-person classroom learning on campus',
+      'Dedicated placement support & interviews',
+      'Certificate of completion',
+    ],
+  },
+]
+
+export const formatPrice = (plan) =>
+  `${plan.currency}${plan.price.toLocaleString('en-IN')}`

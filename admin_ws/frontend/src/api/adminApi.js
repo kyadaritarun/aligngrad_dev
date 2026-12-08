@@ -96,6 +96,9 @@ export const adminApi = {
   getDashboardStats: () => getJson('/dashboard/stats'),
   getOpportunityMetrics: () => getJson('/dashboard/opportunities'),
   getStudents: () => getJson('/student'),
+  getInstitutionCertificates: () => strict(getJson('/certificates')),
+  reviewInstitutionCertificate: (studentId, certIndex, decision, reason) =>
+    strict(patchJson(`/certificates/${encodeURIComponent(studentId)}/${certIndex}/verification`, { decision, reason })),
   getRecruiters: () => getJson('/recruiter'),
   // decision: 'APPROVE' | 'REJECT'; reason required for rejections
   reviewRecruiterVerification: (recruiterId, decision, reason) =>

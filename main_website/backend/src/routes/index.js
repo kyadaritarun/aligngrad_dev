@@ -12,6 +12,7 @@ const paymentRoutes = require('../modules/payments/payment.routes');
 const coursesRoutes = require('../modules/courses/course.routes');
 const supportRoutes = require('../modules/support/support.routes');
 const jobConfirmRoutes = require('../modules/jobs/jobConfirm.routes');
+const internalRoutes = require('../modules/internal/internal.routes');
 
 // Mount domain routes under identical URI namespaces
 router.use('/auth', authRoutes);
@@ -24,5 +25,6 @@ router.use('/payments', paymentRoutes);
 router.use('/courses', coursesRoutes);
 router.use('/support', supportRoutes);
 router.use('/jobs', jobConfirmRoutes); // public "Is this job still open?" links
+router.use('/internal', internalRoutes); // server-to-server internal APIs (e.g. learnaligngrad)
 
 module.exports = router;

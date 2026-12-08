@@ -755,7 +755,14 @@ export default function CandidateProfileDrawer({ candidate, onClose, job, token 
                 {candidate.certificates.map((cert, idx) => (
                   <div key={idx} className="p-3.5 bg-[#F8FBFA] border border-[#EEF0F3] rounded-[8px] text-[13px] space-y-1">
                     <div className="flex justify-between font-semibold text-[#023836]">
-                      <span className="text-sm">{cert.title}</span>
+                      <span className="text-sm">
+                        {cert.title}
+                        {cert.certType === 'institution' && cert.verificationStatus === 'APPROVED' && (
+                          <span className="ml-2 inline-flex items-center rounded-full bg-[#E3F5EE] px-2 py-0.5 text-[11px] font-bold text-[#0B5E41]">
+                            Verified Institution Student
+                          </span>
+                        )}
+                      </span>
                       <span className="text-slate-500 font-normal text-[11px]">{cert.startDate}</span>
                     </div>
                     <p className="text-slate-700 font-medium">{cert.org}</p>

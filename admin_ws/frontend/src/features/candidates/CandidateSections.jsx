@@ -115,7 +115,12 @@ export function CredentialsSection({ certificates, activities, activitiesLink, s
         <CardList items={certificates} empty="No certificates added.">
           {(cert) => (
             <>
-              <span className="block font-semibold">{cert.title || 'Untitled certificate'}</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-semibold">{cert.title || 'Untitled certificate'}</span>
+                {cert.certType === 'institution' && cert.verificationStatus === 'APPROVED' && (
+                  <Pill tone="ok">Verified Institution Student</Pill>
+                )}
+              </div>
               {cert.org && <span className="block text-[13px] text-ink-2">{cert.org}</span>}
               {cert.certNumber && <span className="block text-xs text-muted">ID: {cert.certNumber}</span>}
               <div className="pt-1 text-[13px]">

@@ -109,7 +109,11 @@ const env = {
   // Email sending tuning.
   // Emails sent at the same time: the queue's worker count and the SMTP pool's open connections.
   EMAIL_QUEUE_CONCURRENCY: parseInt(process.env.EMAIL_QUEUE_CONCURRENCY, 10) || 5,
-  EMAIL_QUEUE_ATTEMPTS: parseInt(process.env.EMAIL_QUEUE_ATTEMPTS, 10) || 3 // tries per email before giving up
+  EMAIL_QUEUE_ATTEMPTS: parseInt(process.env.EMAIL_QUEUE_ATTEMPTS, 10) || 3, // tries per email before giving up
+  // Shared secret for server-to-server requests from learnaligngrad.
+  INTERNAL_LEARN_API_KEY: (process.env.INTERNAL_LEARN_API_KEY || '').trim(),
+  // Base URL for learn.aligngrad public/partner endpoints (e.g. http://localhost:5003/api).
+  LEARN_API_BASE_URL: String(process.env.LEARN_API_BASE_URL || '').trim().replace(/\/+$/, '')
 };
 
 module.exports = env;

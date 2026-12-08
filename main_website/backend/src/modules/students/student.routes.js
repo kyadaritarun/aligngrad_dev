@@ -37,5 +37,7 @@ router.post('/video-upload-url', authMiddleware, relaxedLimit, studentController
 // "Set career goal": the roles admins listed, and saving the candidate's picks (adds their skills).
 router.get('/career-roles', authMiddleware, relaxedLimit, careerGoals.listCareerRoles);
 router.put('/career-goals', authMiddleware, relaxedLimit, validate(saveCareerGoalsSchema), careerGoals.saveCareerGoals);
+// Partner tie-up institutions fetched from learn.aligngrad for Institution Certificates.
+router.get('/institutions', authMiddleware, relaxedLimit, studentController.getPartnerInstitutions);
 
 module.exports = router;

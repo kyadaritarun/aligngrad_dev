@@ -1,18 +1,38 @@
-import { useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FileCheck2, Upload } from 'lucide-react';
-import { userMessage } from '../../../../services/apiClient';
+import { apiFetch, userMessage } from '../../../../services/apiClient';
 import { DATE_MIN, toDateInputValue, todayInputValue } from '../../../../utils/dateInput';
 import { LIMITS, cleanDigits, cleanLine, cleanMultiline, cleanRole, cleanUrl, dateError, errorCount, normalizeUrl, textError, urlError } from '../profileRules';
 import { DANGER_OUTLINE, MUTED, SECONDARY } from '../profileTheme';
-import { ConfirmDialog, Dialog, DialogFooter, ErrorBanner, Field, TextArea, TextInput } from '../ui';
+import { ConfirmDialog, Dialog, DialogFooter, Dropdown, ErrorBanner, Field, TextArea, TextInput } from '../ui';
 import { CERTIFICATE_FILE, readAsDataUrl } from '../uploads';
 
-const EMPTY = { title: '', org: '', startDate: '', link: '', certNumber: '', attachment: '', description: '' };
+const EMPTY = {
+  title: '',
+  org: '',
+  certType: 'general',
+  institutionId: '',
+  institutionName: '',
+  startDate: '',
+  link: '',
+  certNumber: '',
+  attachment: '',
+  description: ''
+};
 
-/** Add / edit a certificate (design: Web — add education … dialog, Certificate form). */
-export default function CertificateDialog({ certificate, onSave, onRemove, onClose }) {
+/** Add / edit a regular certificate or a tie-up Institution Certificate from learn.aligngrad. */
+export default function CertificateDialog({ certificate, mode = 'general', token, onSave, onRemove, onClose }) {
   const editing = Boolean(certificate);
-  const [form, setForm] = useState(() => ({ ...EMPTY, ...(certificate || {}) }));
+  const isInstitution = certificate?.certType === 'institution' || mode === 'institution';
+
+  const [form, setForm] = useState(() => ({
+    ...EMPTY,
+    ...(certificate || {}),
+    certType: isInstitution ? 'institution' : 'general',
+    institutionName: certificate?.institutionName || (isInstitution ? certificate?.org || '' : '')
+  }));
+  const [institutions, setInstitutions] = useState([]);
+  const [loadingInstitutions, setLoadingInstitutions] = useState(isInstitution);
   const [errors, setErrors] = useState({});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -21,9 +41,58 @@ export default function CertificateDialog({ certificate, onSave, onRemove, onClo
   const [confirmRemove, setConfirmRemove] = useState(false);
   const fileRef = useRef(null);
 
+  useEffect(() => {
+    if (!isInstitution) return undefined;
+    let active = true;
+    apiFetch('/student/institutions', { token })
+      .then((res) => (res.ok ? res.json() : { institutions: [] }))
+      .then((data) => {
+        if (active) setInstitutions(Array.isArray(data?.institutions) ? data.institutions : []);
+      })
+      .catch(() => {
+        if (active) setInstitutions([]);
+      })
+      .finally(() => {
+        if (active) setLoadingInstitutions(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [isInstitution, token]);
+
+  const institutionOptions = useMemo(() => {
+    const mapped = institutions.map((inst) => ({
+      value: inst.name,
+      id: inst.id,
+      label: inst.city ? `${inst.name} · ${inst.city}` : inst.name,
+      short: inst.name
+    }));
+    const savedName = String(form.institutionName || '').trim();
+    if (savedName && !mapped.some((opt) => opt.value.toLowerCase() === savedName.toLowerCase())) {
+      mapped.unshift({
+        value: savedName,
+        id: form.institutionId || '',
+        label: savedName,
+        short: savedName
+      });
+    }
+    return mapped;
+  }, [institutions, form.institutionName, form.institutionId]);
+
   const set = (key) => (value) => {
     setForm((prev) => ({ ...prev, [key]: value }));
     setErrors((prev) => ({ ...prev, [key]: '' }));
+  };
+
+  const selectInstitution = (name) => {
+    const matched = institutions.find((i) => i.name === name);
+    setForm((prev) => ({
+      ...prev,
+      institutionName: name,
+      institutionId: matched?.id || prev.institutionId || '',
+      org: name
+    }));
+    setErrors((prev) => ({ ...prev, org: '' }));
   };
 
   const pickFile = async (event) => {
@@ -53,7 +122,11 @@ export default function CertificateDialog({ certificate, onSave, onRemove, onClo
   const validate = () => {
     const next = {
       title: textError(form.title, { field: 'the certificate name', required: true, max: LIMITS.title }),
-      org: textError(form.org, { field: 'who issued it', name: 'issuer', required: true, max: LIMITS.company }),
+      org: isInstitution
+        ? !String(form.institutionName || '').trim()
+          ? 'Select an institution name.'
+          : ''
+        : textError(form.org, { field: 'who issued it', name: 'issuer', required: true, max: LIMITS.company }),
       startDate: dateError(form.startDate, { field: 'issue date', notFuture: true }),
       link: urlError(form.link, { field: 'certificate link' }),
       certNumber: form.certNumber && form.certNumber.length > LIMITS.certId ? 'Enter a valid certificate ID.' : '',
@@ -70,10 +143,14 @@ export default function CertificateDialog({ certificate, onSave, onRemove, onClo
       return;
     }
     setBusy(true);
+    const chosenInstitution = isInstitution ? String(form.institutionName || '').trim() : '';
     const result = await onSave({
       ...form,
+      certType: isInstitution ? 'institution' : 'general',
+      institutionId: isInstitution ? String(form.institutionId || '').trim() : '',
+      institutionName: chosenInstitution,
       title: form.title.trim(),
-      org: form.org.trim(),
+      org: isInstitution ? chosenInstitution : form.org.trim(),
       startDate: toDateInputValue(form.startDate),
       link: form.link ? normalizeUrl(form.link) : '',
       description: form.description.trim()
@@ -96,32 +173,135 @@ export default function CertificateDialog({ certificate, onSave, onRemove, onClo
 
   return (
     <Dialog
-      title={editing ? 'Edit certificate' : 'Add a certificate'}
-      subtitle="Courses and credentials you’ve completed"
+      title={
+        isInstitution
+          ? editing
+            ? 'Edit institution certificate'
+            : 'Add institution certificate'
+          : editing
+            ? 'Edit certificate'
+            : 'Add a certificate'
+      }
+      subtitle={
+        isInstitution
+          ? 'Select your tie-up institution from learn.aligngrad and upload your certificate'
+          : 'Courses and credentials you’ve completed'
+      }
       onClose={onClose}
       busy={busy}
-      footer={<DialogFooter busy={busy} disabled={reading} onCancel={onClose} onSave={save} onRemove={editing ? () => setConfirmRemove(true) : null} />}
+      footer={
+        <DialogFooter
+          busy={busy}
+          disabled={reading}
+          onCancel={onClose}
+          onSave={save}
+          onRemove={editing ? () => setConfirmRemove(true) : null}
+        />
+      }
     >
       <ErrorBanner message={error} />
       <div className="grid gap-4 sm:grid-cols-2">
         <Field id="cert-title" label="Certificate name" required error={errors.title}>
-          <TextInput id="cert-title" data-autofocus value={form.title} onChange={set('title')} clean={cleanLine} maxLength={LIMITS.title} error={errors.title} placeholder="e.g. Data Analytics with Python" />
+          <TextInput
+            id="cert-title"
+            data-autofocus
+            value={form.title}
+            onChange={set('title')}
+            clean={cleanLine}
+            maxLength={LIMITS.title}
+            error={errors.title}
+            placeholder="e.g. Data Analytics with Python"
+          />
         </Field>
-        <Field id="cert-org" label="Issued by" required error={errors.org}>
-          <TextInput id="cert-org" value={form.org} onChange={set('org')} clean={cleanRole} maxLength={LIMITS.company} error={errors.org} placeholder="e.g. NPTEL, Coursera" />
-        </Field>
+
+        {isInstitution ? (
+          <Field
+            id="cert-institution"
+            label="Institution name"
+            required
+            error={errors.org}
+            hint={
+              loadingInstitutions
+                ? 'Loading institutions from learn.aligngrad…'
+                : institutionOptions.length === 0
+                  ? 'No tie-up institutions added yet on learn.aligngrad.'
+                  : 'Verified tie-up institutions'
+            }
+          >
+            <Dropdown
+              id="cert-institution"
+              value={form.institutionName}
+              onChange={selectInstitution}
+              options={institutionOptions}
+              disabled={loadingInstitutions || institutionOptions.length === 0}
+              placeholder={loadingInstitutions ? 'Loading…' : 'Select institution'}
+              error={errors.org}
+            />
+          </Field>
+        ) : (
+          <Field id="cert-org" label="Issued by" required error={errors.org}>
+            <TextInput
+              id="cert-org"
+              value={form.org}
+              onChange={set('org')}
+              clean={cleanRole}
+              maxLength={LIMITS.company}
+              error={errors.org}
+              placeholder="e.g. NPTEL, Coursera"
+            />
+          </Field>
+        )}
+
         <Field id="cert-date" label="Issued on" error={errors.startDate}>
-          <TextInput id="cert-date" type="date" min={DATE_MIN} max={todayInputValue()} value={toDateInputValue(form.startDate)} onChange={set('startDate')} error={errors.startDate} />
+          <TextInput
+            id="cert-date"
+            type="date"
+            min={DATE_MIN}
+            max={todayInputValue()}
+            value={toDateInputValue(form.startDate)}
+            onChange={set('startDate')}
+            error={errors.startDate}
+          />
         </Field>
         <Field id="cert-id" label="Certificate ID" error={errors.certNumber} hint="Numbers only">
-          <TextInput id="cert-id" inputMode="numeric" value={form.certNumber} onChange={set('certNumber')} clean={cleanDigits} maxLength={LIMITS.certId} error={errors.certNumber} hint="id" placeholder="The number printed on it" />
+          <TextInput
+            id="cert-id"
+            inputMode="numeric"
+            value={form.certNumber}
+            onChange={set('certNumber')}
+            clean={cleanDigits}
+            maxLength={LIMITS.certId}
+            error={errors.certNumber}
+            hint="id"
+            placeholder="The number printed on it"
+          />
         </Field>
       </div>
       <Field id="cert-link" label="Link" error={errors.link}>
-        <TextInput id="cert-link" type="url" inputMode="url" value={form.link} onChange={set('link')} clean={cleanUrl} maxLength={LIMITS.url} error={errors.link} onBlur={() => form.link && !urlError(form.link) && set('link')(normalizeUrl(form.link))} placeholder="https://…" />
+        <TextInput
+          id="cert-link"
+          type="url"
+          inputMode="url"
+          value={form.link}
+          onChange={set('link')}
+          clean={cleanUrl}
+          maxLength={LIMITS.url}
+          error={errors.link}
+          onBlur={() => form.link && !urlError(form.link) && set('link')(normalizeUrl(form.link))}
+          placeholder="https://…"
+        />
       </Field>
       <Field id="cert-description" label="Description" error={errors.description}>
-        <TextArea id="cert-description" rows={2} value={form.description} onChange={set('description')} clean={cleanMultiline} maxLength={500} error={errors.description} placeholder="What the course covered" />
+        <TextArea
+          id="cert-description"
+          rows={2}
+          value={form.description}
+          onChange={set('description')}
+          clean={cleanMultiline}
+          maxLength={500}
+          error={errors.description}
+          placeholder="What the course covered"
+        />
       </Field>
 
       <input ref={fileRef} type="file" accept={CERTIFICATE_FILE.types.join(',')} className="hidden" tabIndex={-1} onChange={pickFile} />
@@ -137,7 +317,14 @@ export default function CertificateDialog({ certificate, onSave, onRemove, onClo
           <button type="button" onClick={() => fileRef.current?.click()} className={`${SECONDARY} h-10 px-3`}>
             Replace
           </button>
-          <button type="button" onClick={() => { set('attachment')(''); setFileName(''); }} className={`${DANGER_OUTLINE} h-10 px-3`}>
+          <button
+            type="button"
+            onClick={() => {
+              set('attachment')('');
+              setFileName('');
+            }}
+            className={`${DANGER_OUTLINE} h-10 px-3`}
+          >
             Remove
           </button>
         </div>
@@ -162,7 +349,15 @@ export default function CertificateDialog({ certificate, onSave, onRemove, onClo
       )}
 
       {confirmRemove && (
-        <ConfirmDialog title="Remove this certificate?" tone="danger" confirmLabel="Remove" busyLabel="Removing…" busy={busy} onConfirm={remove} onClose={() => setConfirmRemove(false)}>
+        <ConfirmDialog
+          title="Remove this certificate?"
+          tone="danger"
+          confirmLabel="Remove"
+          busyLabel="Removing…"
+          busy={busy}
+          onConfirm={remove}
+          onClose={() => setConfirmRemove(false)}
+        >
           “{certificate?.title}” will be taken off your profile.
         </ConfirmDialog>
       )}

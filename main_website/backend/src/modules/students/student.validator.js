@@ -102,6 +102,13 @@ const updateProfileSchema = {
     certificates: z.array(z.object({
       title: text(200),
       org: text(200),
+      certType: z.enum(['general', 'institution']).optional().nullable(),
+      institutionId: text(64),
+      institutionName: text(200),
+      verificationStatus: z.enum(['PENDING', 'APPROVED', 'REJECTED']).optional().nullable(),
+      verificationNote: text(1000),
+      verificationReviewedAt: text(60),
+      verificationReviewedBy: text(160),
       startDate: dateText,
       link: optionalWebUrl('Invalid certificate URL'),
       certNumber: z.string().max(50).regex(/^[0-9]*$/, 'Certification Number must contain only digits').or(z.literal('')).optional().nullable(),

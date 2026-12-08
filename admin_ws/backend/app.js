@@ -63,6 +63,7 @@ app.use('/api/courses', authMiddleware, require('./src/modules/courses').routes)
 app.use('/api/support', authMiddleware, require('./src/modules/support').routes);
 app.use('/api/pricing', authMiddleware, require('./src/modules/pricing').routes); // packages and coupons (sheet cases 18, 5)
 app.use('/api/career-roles', authMiddleware, require('./src/modules/careerRoles').routes); // roles for candidates' "Set career goal"
+app.use('/api/certificates', authMiddleware, require('./src/modules/certificates').routes); // student institution certificate verification
 
 // Error handling
 app.use(errorHandler);

@@ -21,6 +21,7 @@ const assessmentRepo = require('../../services/questionBank/repositories/assessm
 const { selectQuestions } = require('../../services/questionBank/selection');
 const { scoreAnswers, passMark, countUnanswered } = require('../../services/questionBank/scoring');
 const { premiumState } = require('../payments/plans');
+const { listPartnerInstitutions } = require('./institutions.service');
 
 // A candidate must fill every General-tab field before applying to jobs or taking skill
 // tests, and upload an intro video before applying (`needsVideo`). The rest of the portal
@@ -79,11 +80,12 @@ exports.getProfile = async (req, res) => {
     }
     const user = await prisma.user.findUnique({
       where: { id: req.user.id },
-      select: { plan: true, planExpiresAt: true }
+      select: { regNo: true, plan: true, planExpiresAt: true }
     });
     const pro = premiumState(user); // a timed Student Pro plan counts only until it ends
     res.json({
       ...withSkillLock(profile),
+      regNo: user?.regNo || null,
       badges: profileBadges(profile, await getQuizSkills(), { hired: (await hiredProfileIds(prisma, [profile.id])).has(profile.id) }),
       plan: pro.premium ? 'PREMIUM' : 'FREE',
       planExpiresAt: pro.expiresAt
@@ -156,6 +158,59 @@ function sanitizeProjects(projects) {
   });
 }
 exports._sanitizeProjects = sanitizeProjects;
+
+const certKey = (c) =>
+  JSON.stringify([
+    String(c?.title || '').trim(),
+    String(c?.institutionName || c?.org || '').trim(),
+    String(c?.certNumber || '').trim(),
+    String(c?.startDate || '').trim(),
+    String(c?.link || '').trim(),
+    String(c?.attachment || '').trim()
+  ]);
+
+/**
+ * Prevent client-side spoofing of institution certificate approvals. Preserves an
+ * existing server decision when the certificate's evidence is unchanged; otherwise
+ * sets PENDING and clears prior review fields.
+ */
+function sanitizeCertificates(certificates, existingCertificates = []) {
+  if (!Array.isArray(certificates)) return certificates;
+  const existingByKey = new Map();
+  for (const prev of Array.isArray(existingCertificates) ? existingCertificates : []) {
+    if (prev?.certType === 'institution') {
+      existingByKey.set(certKey(prev), prev);
+    }
+  }
+
+  return certificates.map((cert) => {
+    if (!cert || cert.certType !== 'institution') {
+      return {
+        ...cert,
+        certType: 'general',
+        verificationStatus: undefined,
+        verificationNote: undefined,
+        verificationReviewedAt: undefined,
+        verificationReviewedBy: undefined
+      };
+    }
+
+    const prev = existingByKey.get(certKey(cert));
+    const status = prev && ['PENDING', 'APPROVED', 'REJECTED'].includes(prev.verificationStatus)
+      ? prev.verificationStatus
+      : 'PENDING';
+
+    return {
+      ...cert,
+      certType: 'institution',
+      verificationStatus: status,
+      verificationNote: prev && status === prev.verificationStatus ? (prev.verificationNote || '') : '',
+      verificationReviewedAt: prev && status === prev.verificationStatus ? (prev.verificationReviewedAt || null) : null,
+      verificationReviewedBy: prev && status === prev.verificationStatus ? (prev.verificationReviewedBy || '') : ''
+    };
+  });
+}
+exports._sanitizeCertificates = sanitizeCertificates;
 
 exports.updateProfile = async (req, res) => {
   const { 
@@ -270,7 +325,7 @@ exports.updateProfile = async (req, res) => {
           socialLinks,
           education,
           experience,
-          certificates,
+          certificates: certificates !== undefined ? sanitizeCertificates(certificates, existingProfile.certificates) : undefined,
           projects: projects !== undefined ? sanitizeProjects(projects) : undefined,
           cocurricular,
           introVideoUrl,
@@ -300,7 +355,7 @@ exports.updateProfile = async (req, res) => {
           socialLinks,
           education,
           experience,
-          certificates,
+          certificates: certificates ? sanitizeCertificates(certificates, []) : [],
           projects: projects ? sanitizeProjects(projects) : [],
           cocurricular,
           introVideoUrl,
@@ -308,8 +363,15 @@ exports.updateProfile = async (req, res) => {
         }
       });
     }
-    const hired = (await hiredProfileIds(prisma, [profile.id])).has(profile.id);
-    res.json({ ...withSkillLock(profile), badges: profileBadges(profile, skills ? skillsWithMCQs : await getQuizSkills(), { hired }) });
+    const [hired, account] = await Promise.all([
+      hiredProfileIds(prisma, [profile.id]).then((ids) => ids.has(profile.id)),
+      prisma.user.findUnique({ where: { id: req.user.id }, select: { regNo: true } })
+    ]);
+    res.json({
+      ...withSkillLock(profile),
+      regNo: account?.regNo || null,
+      badges: profileBadges(profile, skills ? skillsWithMCQs : await getQuizSkills(), { hired })
+    });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'Server error updating profile' });
@@ -1016,5 +1078,15 @@ exports.getPublicJobBrief = async (req, res) => {
   } catch (err) {
     console.error('Error fetching public job brief:', err);
     res.status(500).json({ error: 'Server error fetching job brief' });
+  }
+};
+
+exports.getPartnerInstitutions = async (req, res) => {
+  try {
+    const institutions = await listPartnerInstitutions();
+    res.json({ institutions });
+  } catch (err) {
+    console.error('Error fetching partner institutions:', err);
+    res.json({ institutions: [] });
   }
 };

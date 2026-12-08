@@ -24,7 +24,7 @@ const LISTS = {
 };
 
 // Which profile section an action belongs to (the page scrolls there).
-const SECTION_OF = { edit: 'about', video: 'video', education: 'education', project: 'projects', experience: 'experience', certificate: 'certificates', activity: 'activities', skills: 'skills', resume: 'resume' };
+const SECTION_OF = { edit: 'about', video: 'video', education: 'education', project: 'projects', experience: 'experience', certificate: 'certificates', institutionCertificate: 'certificates', activity: 'activities', skills: 'skills', resume: 'resume' };
 
 const scrollToTop = () => {
   if (typeof window === 'undefined') return;
@@ -135,6 +135,7 @@ export default function ProfilePage({ data, user, token, focus, generalDone, vid
       ) : (
         <ProfileOverview
           data={data}
+          user={user}
           sectionItems={sectionItems}
           scrollTarget={scrollTarget}
           completion={completion}
@@ -156,7 +157,14 @@ export default function ProfilePage({ data, user, token, focus, generalDone, vid
       {dialog?.type === 'education' && <EducationDialog education={item('education')} list={data.education || []} {...listDialogProps('education')} />}
       {dialog?.type === 'project' && <ProjectDialog project={item('project')} token={token} profileSkills={data.skills} onPlayVideo={(url) => setPlayer({ url, title: 'Project walkthrough' })} {...listDialogProps('project')} />}
       {dialog?.type === 'experience' && <ExperienceDialog experience={item('experience')} {...listDialogProps('experience')} />}
-      {dialog?.type === 'certificate' && <CertificateDialog certificate={item('certificate')} {...listDialogProps('certificate')} />}
+      {(dialog?.type === 'certificate' || dialog?.type === 'institutionCertificate') && (
+        <CertificateDialog
+          certificate={item('certificate')}
+          mode={dialog.type === 'institutionCertificate' ? 'institution' : 'general'}
+          token={token}
+          {...listDialogProps('certificate')}
+        />
+      )}
       {dialog?.type === 'activity' && <ActivityDialog activity={item('activity')} {...listDialogProps('activity')} />}
 
       {dialog?.type === 'video' && (
