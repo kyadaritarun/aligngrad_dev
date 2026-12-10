@@ -7,6 +7,7 @@ import DevOpsPage from './pages/DevOps/DevOps.jsx'
 import AIPythonEngineerPage from './pages/AIPythonEngineer/AIPythonEngineer.jsx'
 import AgenticAIPage from './pages/AgenticAI/AgenticAI.jsx'
 import DigitalMarketingPage from './pages/DigitalMarketing/DigitalMarketing.jsx'
+import StudentEnquiryPopup from './components/StudentEnquiryPopup.jsx'
 
 function ScrollToTop() {
   const { pathname, hash } = useLocation()
@@ -29,6 +30,7 @@ export default function App() {
   return (
     <>
       <ScrollToTop />
+      <StudentEnquiryPopup />
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/courses" element={<HomePage />} />

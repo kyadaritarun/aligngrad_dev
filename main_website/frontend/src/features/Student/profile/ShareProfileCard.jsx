@@ -44,7 +44,7 @@ export default function ShareProfileCard({ data, onSaveProfile, onNotify }) {
           <h2 id="share-profile" className="m-0 text-[16px]">
             <span className={`${HEADING_FONT} font-bold ${INK}`}>Share your verified profile</span>
           </h2>
-          <span className={`text-[13.5px] ${MUTED}`}>Your name, photo, education, bio, badges and passed skills. Never your contact details.</span>
+          <span className={`text-[13.5px] ${MUTED}`}>Your name, photo, education, bio, badges, passed skills, projects, experience and certificates. Never your contact details.</span>
         </span>
         {username && (
           <button

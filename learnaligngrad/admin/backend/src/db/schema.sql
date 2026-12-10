@@ -94,3 +94,17 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_learn_institutions_name_lower
 
 CREATE INDEX IF NOT EXISTS idx_learn_enquiries_created_at
   ON learn_enquiries (created_at DESC);
+
+CREATE TABLE IF NOT EXISTS learn_student_enquiries (
+  id TEXT PRIMARY KEY,
+  full_name TEXT NOT NULL,
+  email TEXT NOT NULL,
+  phone TEXT NOT NULL,
+  landing_path TEXT NOT NULL DEFAULT '/',
+  status TEXT NOT NULL DEFAULT 'NEW' CHECK (status IN ('NEW', 'CONTACTED', 'CONVERTED', 'CLOSED')),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_learn_student_enquiries_created_at
+  ON learn_student_enquiries (created_at DESC);

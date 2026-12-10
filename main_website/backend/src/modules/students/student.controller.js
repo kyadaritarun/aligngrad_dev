@@ -1016,8 +1016,8 @@ exports.getStudentApplications = async (req, res) => {
 };
 
 // The shareable verified profile at /u/<username> (sheet case 9), only when the student turned it
-// on. Public, so it carries only what a student would put on a CV header: name, photo, latest
-// education, bio, badges and the skills they passed a test in. No contact or personal details.
+// on. Public, so it carries name, photo, latest education, bio, badges, passed skills, projects,
+// experience, and certificates / institution certificates. No contact, resume, or private notes.
 exports.getPublicProfile = async (req, res) => {
   try {
     const username = String(req.params.username || '').trim();
@@ -1032,6 +1032,45 @@ exports.getPublicProfile = async (req, res) => {
       .filter((skill) => skill && skill.name && Number(skill.verifiedRating) > 0)
       .map((skill) => ({ name: skill.name, score: Number(skill.verifiedRating) }))
       .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
+    const projects = (Array.isArray(profile.projects) ? profile.projects : [])
+      .filter((p) => p && p.title)
+      .map((p) => ({
+        title: p.title || '',
+        role: p.role || '',
+        startDate: p.startDate || '',
+        endDate: p.endDate || '',
+        currentlyWorking: Boolean(p.currentlyWorking),
+        description: p.description || '',
+        skills: Array.isArray(p.skills) ? p.skills.filter(Boolean) : [],
+        codeUrl: p.codeUrl || '',
+        hostedUrl: p.hostedUrl || ''
+      }));
+    const experience = (Array.isArray(profile.experience) ? profile.experience : [])
+      .filter((e) => e && (e.designation || e.companyName))
+      .map((e) => ({
+        expType: e.expType || '',
+        designation: e.designation || '',
+        companyName: e.companyName || '',
+        domain: e.domain || '',
+        startDate: e.startDate || '',
+        endDate: e.endDate || '',
+        currentlyWorking: Boolean(e.currentlyWorking),
+        location: e.location || '',
+        description: e.description || ''
+      }));
+    const certificates = (Array.isArray(profile.certificates) ? profile.certificates : [])
+      .filter((c) => c && c.title)
+      .map((c) => ({
+        title: c.title || '',
+        org: c.org || '',
+        certType: c.certType === 'institution' ? 'institution' : 'general',
+        institutionName: c.institutionName || '',
+        verificationStatus: c.certType === 'institution' ? (c.verificationStatus || 'PENDING') : null,
+        startDate: c.startDate || '',
+        certNumber: c.certNumber || '',
+        link: c.link || '',
+        description: c.description || ''
+      }));
     res.json({
       name: profile.name || '',
       username: profile.username,
@@ -1039,7 +1078,10 @@ exports.getPublicProfile = async (req, res) => {
       bio: profile.bio || '',
       education: education ? { degree: education.degree || '', institute: education.institute || '', endDate: education.endDate || '' } : null,
       badges: profileBadges(profile, quizSkills, { hired: hired.has(profile.id) }),
-      verifiedSkills
+      verifiedSkills,
+      projects,
+      experience,
+      certificates
     });
   } catch (err) {
     console.error('Error fetching public profile:', err);

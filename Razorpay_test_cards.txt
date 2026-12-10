@@ -1,0 +1,17 @@
+# Razorpay Test Cards (Domestic / INR)
+
+Visa (Debit): 4100 2800 0000 1007
+Mastercard (Credit): 5555 5100 0008 1006
+RuPay (Credit): 6527 6589 0000 1005
+
+Expiry, CVV & OTP
+
+Expiry: Any future date (e.g., 12/28)
+CVV: Any 3 digits (e.g., 123)
+
+OTP on Razorpay's test screen:
+
+Success: Any 4 to 10 digits (e.g., 1234)
+Failure test: Fewer than 4 digits (e.g., 123)
+
+click on Success 

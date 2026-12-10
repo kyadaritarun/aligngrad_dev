@@ -34,7 +34,14 @@ test('setup: a student with contact details, education and tested skills', async
       userId: user.id, name: 'Neha Shah', username: 'neha_s', bio: 'Data analyst', email: 'neha@public.example', phone: '9876543210',
       dob: '2002-02-02', gender: 'Female', profilePic: 'https://cdn.example/n.png',
       education: [{ degree: 'B.Tech', institute: 'IIT X', endDate: '2024-05' }, { degree: 'Class 12', institute: 'School', endDate: '2020-03' }],
-      skills: [{ name: 'SQL', rating: 9, verifiedRating: 9 }, { name: 'Python', rating: 8, verifiedRating: 8 }, { name: 'Teamwork', rating: 7 }]
+      skills: [{ name: 'SQL', rating: 9, verifiedRating: 9 }, { name: 'Python', rating: 8, verifiedRating: 8 }, { name: 'Teamwork', rating: 7 }],
+      projects: [{ title: 'Inventory App', role: 'Lead', startDate: '2024-01', description: 'Built REST API', skills: ['Node.js'], codeUrl: 'https://github.com/neha/inv', hostedUrl: '' }],
+      experience: [{ expType: 'Internship', designation: 'Backend Intern', companyName: 'Acme Corp', startDate: '2023-06', endDate: '2023-08', location: 'Remote', description: 'Worked on APIs' }],
+      certificates: [
+        { title: 'SQL Basics', org: 'Coursera', certType: 'general', startDate: '2023-04', certNumber: '12345' },
+        { title: 'Data Analytics', org: 'CBIT', certType: 'institution', institutionName: 'CBIT', verificationStatus: 'APPROVED', verificationNote: 'secret-admin-note', startDate: '2024-02' }
+      ],
+      cocurricular: [{ activity: 'Chess club', description: 'Private activity' }]
     }
   });
 });
@@ -51,10 +58,16 @@ test('once the student turns it on, it shows the CV header and passed skills, an
 
   const res = await view('NEHA_S');
   assert.strictEqual(res.statusCode, 200, JSON.stringify(res.body));
-  assert.deepStrictEqual(Object.keys(res.body).sort(), ['badges', 'bio', 'education', 'name', 'profilePic', 'username', 'verifiedSkills']);
+  assert.deepStrictEqual(Object.keys(res.body).sort(), ['badges', 'bio', 'certificates', 'education', 'experience', 'name', 'profilePic', 'projects', 'username', 'verifiedSkills']);
   assert.deepStrictEqual(res.body.education, { degree: 'B.Tech', institute: 'IIT X', endDate: '2024-05' });
   assert.deepStrictEqual(res.body.verifiedSkills, [{ name: 'SQL', score: 9 }, { name: 'Python', score: 8 }]);
-  for (const secret of ['9876543210', 'neha@public.example', '2002-02-02']) assert.ok(!JSON.stringify(res.body).includes(secret), `${secret} not shown`);
+  assert.strictEqual(res.body.projects.length, 1);
+  assert.strictEqual(res.body.projects[0].title, 'Inventory App');
+  assert.strictEqual(res.body.experience.length, 1);
+  assert.strictEqual(res.body.experience[0].companyName, 'Acme Corp');
+  assert.strictEqual(res.body.certificates.length, 2);
+  assert.strictEqual(res.body.certificates[1].verificationStatus, 'APPROVED');
+  for (const secret of ['9876543210', 'neha@public.example', '2002-02-02', 'secret-admin-note', 'Chess club']) assert.ok(!JSON.stringify(res.body).includes(secret), `${secret} not shown`);
 });
 
 test('turning it off hides it again, and nonsense usernames are just not found', async () => {

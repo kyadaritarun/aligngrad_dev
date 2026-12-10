@@ -1,23 +1,26 @@
 import { useState } from 'react';
-import { BookOpen, Building2, CreditCard, GraduationCap, LogOut, Menu, MessageSquareText, X } from 'lucide-react';
+import { BookOpen, Building2, ClipboardList, CreditCard, GraduationCap, LogOut, Menu, MessageSquareText, X } from 'lucide-react';
 import { cx } from '../utils/cx.js';
 import CoursePricingPage from '../features/courses/CoursePricingPage.jsx';
 import InstitutionsPage from '../features/institutions/InstitutionsPage.jsx';
 import PaymentsPage from '../features/payments/PaymentsPage.jsx';
 import EnquiriesPage from '../features/enquiries/EnquiriesPage.jsx';
+import StudentEnquiriesPage from '../features/studentEnquiries/StudentEnquiriesPage.jsx';
 
 const NAV = [
   { id: 'courses', label: 'Courses & pricing', icon: BookOpen },
   { id: 'institutions', label: 'Institution List', icon: Building2 },
   { id: 'payments', label: 'Razorpay payments', icon: CreditCard },
-  { id: 'enquiries', label: 'Enquiries & leads', icon: MessageSquareText }
+  { id: 'enquiries', label: 'Enquiries & leads', icon: MessageSquareText },
+  { id: 'studentEnquiries', label: 'Student Enquiry Form', icon: ClipboardList }
 ];
 
 const PAGES = {
   courses: CoursePricingPage,
   institutions: InstitutionsPage,
   payments: PaymentsPage,
-  enquiries: EnquiriesPage
+  enquiries: EnquiriesPage,
+  studentEnquiries: StudentEnquiriesPage
 };
 
 export default function AdminShell({ onLogout }) {

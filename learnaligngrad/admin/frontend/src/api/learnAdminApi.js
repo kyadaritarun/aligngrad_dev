@@ -87,5 +87,12 @@ export const learnAdminApi = {
       method: 'PATCH',
       headers: authHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ status })
+    }),
+  getStudentEnquiries: () => request('/admin/student-enquiries', { headers: authHeaders() }),
+  updateStudentEnquiryStatus: (id, status) =>
+    request(`/admin/student-enquiries/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ status })
     })
 };
